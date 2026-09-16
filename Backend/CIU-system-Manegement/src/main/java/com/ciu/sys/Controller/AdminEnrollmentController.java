@@ -45,7 +45,7 @@ public class AdminEnrollmentController {
         "course", e.getCourseTitle() != null ? e.getCourseTitle() : "",
         "courseCode", e.getCourseCode(),
         "date", e.getDate() != null ? e.getDate().toString() : "",
-        "status", e.getStatus())).forEach(rows::add);
+        "status", normalizeStatus(e.getStatus()))).forEach(rows::add);
 
     enrollRepository.findAll().forEach(e -> {
       Map<String, Object> row = new LinkedHashMap<>();
@@ -55,7 +55,6 @@ public class AdminEnrollmentController {
       row.put("course", trimToNull(e.getMajor()));
       row.put("courseCode", trimToNull(e.getDegree()));
       row.put("date", trimToNull(e.getStartDate()));
-      row.put("status", e.getStatus() != null ? e.getStatus() : "PENDING");
       row.put("paid", e.isPaid());
       row.put("rejectComment", e.getRejectComment() != null ? e.getRejectComment() : "");
       row.put("firstNameEN", trimToNull(e.getFirstNameEN()));
@@ -74,6 +73,7 @@ public class AdminEnrollmentController {
       row.put("year", trimToNull(e.getYear()));
       row.put("degree", trimToNull(e.getDegree()));
       row.put("startDate", trimToNull(e.getStartDate()));
+      row.put("status", normalizeStatus(e.getStatus()));
       rows.add(row);
     });
 
@@ -94,7 +94,7 @@ public class AdminEnrollmentController {
       row.put("course", trimToNull(e.getMajor()));
       row.put("courseCode", trimToNull(e.getDegree()));
       row.put("date", trimToNull(e.getStartDate()));
-      row.put("status", e.getStatus() != null ? e.getStatus() : "PENDING");
+      row.put("status", normalizeStatus(e.getStatus()));
       row.put("paid", e.isPaid());
       row.put("rejectComment", e.getRejectComment() != null ? e.getRejectComment() : "");
       row.put("firstNameEN", trimToNull(e.getFirstNameEN()));
@@ -129,7 +129,7 @@ public class AdminEnrollmentController {
         "course", s.getCourseTitle() != null ? s.getCourseTitle() : "",
         "courseCode", s.getCourseCode(),
         "date", s.getDate() != null ? s.getDate().toString() : "",
-        "status", s.getStatus()));
+        "status", normalizeStatus(s.getStatus())));
 
   }
 
@@ -138,7 +138,7 @@ public class AdminEnrollmentController {
     String status = body.get("status");
     String comment = body.get("comment");
 
-    if (!List.of("APPROVED", "PENDING", "REJECTED").contains(status)) {
+    if (!List.of("APPROVED", "PENDING", "DRAFT", "REJECTED").contains(status)) {
       return ResponseEntity.badRequest().body(Map.of("message", "Invalid Status"));
     }
 
@@ -183,6 +183,17 @@ public class AdminEnrollmentController {
 
   private String trimToNull(String value) {
     return value == null ? "" : value;
+  }
+
+  /**
+   * Normalizes stored status values so the admin list/counters stay consistent.
+   * Rows created through the student class-join flow carry ACTIVE, which the
+   * admin still reviews like a pending request.
+   */
+  private String normalizeStatus(String status) {
+    if (status == null || status.isBlank()) return "PENDING";
+    if ("ACTIVE".equalsIgnoreCase(status)) return "PENDING";
+    return status;
   }
 
 }
