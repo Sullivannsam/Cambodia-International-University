@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   Search, Loader2, Pencil, Trash2, X, Plus, BookOpen, Star, Power
 } from "lucide-react";
@@ -43,6 +44,27 @@ export default function CourseManagement() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const cmModalOpen = !!(modal || confirm);
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const appEl = document.querySelector(".app");
+    if (cmModalOpen) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      if (appEl) appEl.classList.add("cm-modal-open");
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("cm-modal-open");
+    }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("cm-modal-open");
+    };
+  }, [cmModalOpen]);
 
   const openAdd = () => {
     setForm(emptyForm());
@@ -208,51 +230,53 @@ export default function CourseManagement() {
           padding: 3px 9px; border-radius: 999px;
         }
         .um .status-pill { color: #fff; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
-        .um .um-overlay {
-          position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.5);
-          backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center;
+        .um-overlay {
+          position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,0.2);
+          display: flex; align-items: center; justify-content: center;
+          padding: 20px; overflow: hidden; touch-action: none; overscroll-behavior: contain;
           animation: umFade 0.25s ease;
         }
-        .um .um-modal { background: #fff; border-radius: 16px; padding: 26px 28px; width: min(90vw, 500px); animation: umPop 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
-        .um .um-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-        .um .um-modal-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 16px; color: #182644; }
-        .um .um-close { background: #F6F4EF; border: none; border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #6B7280; cursor: pointer; }
-        .um .um-field { margin-bottom: 14px; }
-        .um .um-label { display: block; font-size: 12.5px; font-weight: 600; color: #182644; margin-bottom: 6px; }
-        .um .um-input {
+        .app.cm-modal-open .main { filter: blur(5px); }
+        .um-modal { background: #fff; border-radius: 16px; padding: 26px 28px; width: min(90vw, 500px); box-shadow: 0 25px 70px rgba(15,23,42,0.4); animation: umPop 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .um-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+        .um-modal-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 16px; color: #182644; }
+        .um-close { background: #F6F4EF; border: none; border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #6B7280; cursor: pointer; }
+        .um-field { margin-bottom: 14px; }
+        .um-label { display: block; font-size: 12.5px; font-weight: 600; color: #182644; margin-bottom: 6px; }
+        .um-input {
           width: 100%; padding: 11px 14px; border: 1.5px solid #E5E7EB; border-radius: 10px;
           font-size: 13.5px; outline: none; background: #FBFBF9; color: #1F2430;
         }
-        .um .um-input:focus { border-color: #3E5EDB; }
-        .um .um-input-row { display: flex; gap: 14px; }
-        .um .um-input-row .um-field { flex: 1; }
-        .um .um-textarea { resize: vertical; min-height: 80px; font-family: inherit; }
-        .um .um-toggle-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
-        .um .um-toggle { width: 40px; height: 22px; border-radius: 999px; border: none; cursor: pointer; position: relative; transition: background 0.2s; }
-        .um .um-toggle::after {
+        .um-input:focus { border-color: #3E5EDB; }
+        .um-input-row { display: flex; gap: 14px; }
+        .um-input-row .um-field { flex: 1; }
+        .um-textarea { resize: vertical; min-height: 80px; font-family: inherit; }
+        .um-toggle-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+        .um-toggle { width: 40px; height: 22px; border-radius: 999px; border: none; cursor: pointer; position: relative; transition: background 0.2s; }
+        .um-toggle::after {
           content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
           background: #fff; border-radius: 50%; transition: transform 0.2s;
         }
-        .um .um-toggle.on { background: #3E5EDB; }
-        .um .um-toggle.on::after { transform: translateX(18px); }
-        .um .um-toggle.off { background: #CBD0DB; }
-        .um .um-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
-        .um .um-cancel {
+        .um-toggle.on { background: #3E5EDB; }
+        .um-toggle.on::after { transform: translateX(18px); }
+        .um-toggle.off { background: #CBD0DB; }
+        .um-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
+        .um-cancel {
           flex: 1; padding: 11px 0; border-radius: 10px; border: 1.5px solid #E5E7EB;
           background: #F6F4EF; color: #6B7280; font-size: 14px; font-weight: 600; cursor: pointer;
         }
-        .um .um-save {
+        .um-save {
           flex: 1; padding: 11px 0; border-radius: 10px; border: none; background: #3E5EDB; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
           justify-content: center; gap: 8px; box-shadow: 0 6px 16px rgba(62,94,219,0.35);
         }
-        .um .um-save:disabled { opacity: 0.6; cursor: not-allowed; }
-        .um .um-delete-btn {
+        .um-save:disabled { opacity: 0.6; cursor: not-allowed; }
+        .um-delete-btn {
           flex: 1; padding: 11px 0; border-radius: 10px; border: none; background: #D2483C; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
           justify-content: center; gap: 8px; box-shadow: 0 6px 16px rgba(210,72,60,0.35);
         }
-        .um .um-confirm-icon {
+        .um-confirm-icon {
           width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%;
           display: flex; align-items: center; justify-content: center;
         }
@@ -343,7 +367,7 @@ export default function CourseManagement() {
         </div>
       )}
 
-      {modal && (
+      {modal && createPortal(
         <div className="um-overlay">
           <div className="um-modal">
             <div className="um-modal-head">
@@ -436,10 +460,11 @@ export default function CourseManagement() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+          document.body
       )}
 
-      {confirm && (
+      {confirm && createPortal(
         <div className="um-overlay">
           <div className="um-modal" style={{ textAlign: "center", maxWidth: 420 }}>
             <div className="um-confirm-icon" style={{ background: "#FBE3E0", color: "#D2483C" }}>
@@ -457,7 +482,8 @@ export default function CourseManagement() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+          document.body
       )}
     </div>
   );

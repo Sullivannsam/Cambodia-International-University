@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   Search, Loader2, Bell, BellRing, Send, X, Megaphone, CheckCheck
 } from "lucide-react";
@@ -41,6 +42,28 @@ export default function NotificationsCenter() {
   };
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    if (broadcastOpen) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+    }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+    };
+  }, [broadcastOpen]);
+
+  useEffect(() => {
+    const appEl = document.querySelector(".app");
+    if (appEl) appEl.classList.toggle("nc-modal-open", broadcastOpen);
+    return () => { if (appEl) appEl.classList.remove("nc-modal-open"); };
+  }, [broadcastOpen]);
 
   const q = query.trim().toLowerCase();
   const filtered = q
@@ -139,39 +162,41 @@ export default function NotificationsCenter() {
         .nc .nc-body { font-size: 13px; color: #6B7280; margin-top: 4px; line-height: 1.6; }
         .nc .nc-meta { display: flex; gap: 12px; margin-top: 8px; font-size: 11.5px; color: #9CA3AF; flex-wrap: wrap; }
         .nc .nc-meta span { display: inline-flex; align-items: center; gap: 5px; }
-        .nc .nc-overlay {
-          position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.5);
-          backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center;
+        .nc-overlay {
+          position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,0.2);
+          display: flex; align-items: center; justify-content: center;
           animation: ncFade 0.25s ease;
+          overflow: hidden; touch-action: none; overscroll-behavior: contain;
         }
-        .nc .nc-modal {
+        .app.nc-modal-open .main { filter: blur(5px); }
+        .nc-modal {
           background: #fff; border-radius: 16px; padding: 26px 28px;
           width: min(92vw, 520px); animation: ncPop 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         }
-        .nc .nc-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-        .nc .nc-modal-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 17px; color: #182644; }
-        .nc .nc-close { background: #F6F4EF; border: none; border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #6B7280; cursor: pointer; }
-        .nc .nc-field { margin-bottom: 14px; }
-        .nc .nc-label { display: block; font-size: 12.5px; font-weight: 600; color: #182644; margin-bottom: 6px; }
-        .nc .nc-input {
+        .nc-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+        .nc-modal-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 17px; color: #182644; }
+        .nc-close { background: #F6F4EF; border: none; border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #6B7280; cursor: pointer; }
+        .nc-field { margin-bottom: 14px; }
+        .nc-label { display: block; font-size: 12.5px; font-weight: 600; color: #182644; margin-bottom: 6px; }
+        .nc-input {
           width: 100%; padding: 11px 14px; border: 1.5px solid #E5E7EB; border-radius: 10px;
           font-size: 13.5px; outline: none; background: #FBFBF9; color: #1F2430; box-sizing: border-box;
         }
-        .nc .nc-input:focus { border-color: #3E5EDB; }
-        .nc .nc-input-row { display: flex; gap: 14px; }
-        .nc .nc-input-row .nc-field { flex: 1; }
-        .nc .nc-textarea { resize: vertical; min-height: 100px; font-family: inherit; }
-        .nc .nc-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
-        .nc .nc-cancel {
+        .nc-input:focus { border-color: #3E5EDB; }
+        .nc-input-row { display: flex; gap: 14px; }
+        .nc-input-row .nc-field { flex: 1; }
+        .nc-textarea { resize: vertical; min-height: 100px; font-family: inherit; }
+        .nc-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
+        .nc-cancel {
           flex: 1; padding: 11px 0; border-radius: 10px; border: 1.5px solid #E5E7EB;
           background: #F6F4EF; color: #6B7280; font-size: 14px; font-weight: 600; cursor: pointer;
         }
-        .nc .nc-send {
+        .nc-send {
           flex: 1; padding: 11px 0; border-radius: 10px; border: none; background: #3E5EDB; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
           justify-content: center; gap: 8px; box-shadow: 0 6px 16px rgba(62,94,219,0.35);
         }
-        .nc .nc-send:disabled { opacity: 0.6; cursor: not-allowed; }
+        .nc-send:disabled { opacity: 0.6; cursor: not-allowed; }
         @keyframes ncFade { from { opacity: 0; } to { opacity: 1; } }
         @keyframes ncPop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
       `}</style>
@@ -236,7 +261,7 @@ export default function NotificationsCenter() {
         </div>
       )}
 
-      {broadcastOpen && (
+      {broadcastOpen && createPortal(
         <div className="nc-overlay">
           <div className="nc-modal">
             <div className="nc-modal-head">
@@ -275,7 +300,7 @@ export default function NotificationsCenter() {
               </button>
             </div>
           </div>
-        </div>
+        </div>, document.body
       )}
     </div>
   );

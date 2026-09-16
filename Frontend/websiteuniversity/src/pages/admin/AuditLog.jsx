@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   Search, Trash2, FileClock, ShieldCheck, FileDown
 } from "lucide-react";
@@ -41,6 +42,27 @@ export default function AuditLog() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const alModalOpen = !!(confirmClear);
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const appEl = document.querySelector(".app");
+    if (alModalOpen) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      if (appEl) appEl.classList.add("al-modal-open");
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("al-modal-open");
+    }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("al-modal-open");
+    };
+  }, [alModalOpen]);
 
   const actions = Array.from(new Set(logs.map((l) => l.action).filter(Boolean)));
 
@@ -138,24 +160,26 @@ export default function AuditLog() {
         .al .log-table td { padding: 10px 12px; border-bottom: 1px solid #F0EEE9; vertical-align: top; }
         .al .action-pill { color: #fff; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; display: inline-block; }
         .al .actor-name { font-weight: 600; color: #182644; }
-        .al .al-overlay {
-          position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.5);
-          backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center;
+        .al-overlay {
+          position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,0.2);
+          display: flex; align-items: center; justify-content: center;
+          overflow: hidden; touch-action: none; overscroll-behavior: contain;
           animation: alFade 0.25s ease;
         }
-        .al .al-modal { background: #fff; border-radius: 16px; padding: 26px 28px; width: min(90vw, 420px); text-align: center; animation: alPop 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
-        .al .al-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 16px; color: #182644; }
-        .al .al-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
-        .al .al-cancel {
+        .app.al-modal-open .main { filter: blur(5px); }
+        .al-modal { background: #fff; border-radius: 16px; padding: 26px 28px; width: min(90vw, 420px); text-align: center; animation: alPop 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .al-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 16px; color: #182644; }
+        .al-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
+        .al-cancel {
           flex: 1; padding: 11px 0; border-radius: 10px; border: 1.5px solid #E5E7EB;
           background: #F6F4EF; color: #6B7280; font-size: 14px; font-weight: 600; cursor: pointer;
         }
-        .al .al-danger {
+        .al-danger {
           flex: 1; padding: 11px 0; border-radius: 10px; border: none; background: #D2483C; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
           justify-content: center; gap: 8px; box-shadow: 0 6px 16px rgba(210,72,60,0.35);
         }
-        .al .al-icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; background: #FBE3E0; color: #D2483C; display: flex; align-items: center; justify-content: center; }
+        .al-icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; background: #FBE3E0; color: #D2483C; display: flex; align-items: center; justify-content: center; }
         @keyframes alFade { from { opacity: 0; } to { opacity: 1; } }
         @keyframes alPop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
       `}</style>

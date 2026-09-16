@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Loader2, Search, IdCard, Upload, Save, X, UserCircle2 } from 'lucide-react';
 import { getStudentAccounts, updateStudentCard, uploadStudentPhoto } from "../../services/endpoints";
 import StudentIdCard from "../../components/common/StudentIdCard";
@@ -26,10 +27,23 @@ export default function StudentCardManager() {
   }, []);
 
   useEffect(() => {
-    if (!editing) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
+    const root = document.documentElement;
+    const body = document.body;
+    const appEl = document.querySelector(".app");
+    if (editing) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      if (appEl) appEl.classList.add("scm-modal-open");
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("scm-modal-open");
+    }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("scm-modal-open");
+    };
   }, [editing]);
 
   useEffect(() => {
@@ -121,10 +135,15 @@ export default function StudentCardManager() {
         .scm-file-btn:hover { background:rgba(62,94,219,0.12); border-style:solid; }
         .scm-file-clear { margin-left:8px; padding:4px 9px; border:none; border-radius:8px;
           background:rgba(239,68,68,0.12); color:#ef4444; font-size:12px; cursor:pointer; }
-        .scm-overlay { position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:60;
-          display:flex; align-items:flex-start; justify-content:center; padding:36px 16px; overflow:auto; }
+        .scm-overlay { position:fixed; inset:0; background:rgba(15,23,42,0.2); z-index:9999;
+          display:flex; align-items:center; justify-content:center; padding:24px 16px;
+          overflow:hidden; touch-action:none; overscroll-behavior:contain; animation:scmFade .25s ease; }
         .scm-modal { background:var(--bg-primary,#fff); border-radius:18px; max-width:900px; width:100%;
-          padding:22px; box-shadow:0 20px 50px rgba(0,0,0,0.3); }
+          max-height:92vh; overflow-y:auto; padding:22px; box-shadow:0 20px 50px rgba(0,0,0,0.3);
+          animation:scmPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .app.scm-modal-open .main { filter: blur(5px); }
+        @keyframes scmFade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes scmPop { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
         .code-chip { padding:2px 10px; border-radius:999px; background:rgba(62,94,219,0.1);
           color:#3E5EDB; font-weight:700; font-size:12.5px; letter-spacing:1px; }
       `}</style>
@@ -172,7 +191,7 @@ export default function StudentCardManager() {
         </div>
       )}
 
-      {editing && (
+      {editing && createPortal(
         <div className="scm-overlay" onClick={() => setEditing(null)}>
           <form className="scm-modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
             <style>{`
@@ -254,7 +273,7 @@ export default function StudentCardManager() {
               </div>
             </div>
           </form>
-        </div>
+        </div>, document.body
       )}
 
       {notice && (

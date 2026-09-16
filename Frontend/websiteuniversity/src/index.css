@@ -61,6 +61,7 @@ input:focus, select:focus, textarea:focus {
 .search-box input:focus,
 .ci-search input:focus,
 .em-search input:focus,
+.em-draft-search input:focus,
 .td-search input:focus {
     box-shadow: none;
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   Search, Loader2, Pencil, Trash2, X, Save, UserCircle2, Ban, RotateCcw, FileUp, FileDown
 } from "lucide-react";
@@ -97,6 +98,27 @@ export default function UserManagement() {
   useEffect(() => {
     load();
   }, []);
+
+  const umModalOpen = !!(editing || suspendTarget || confirm);
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const appEl = document.querySelector(".app");
+    if (umModalOpen) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      if (appEl) appEl.classList.add("um-modal-open");
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("um-modal-open");
+    }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("um-modal-open");
+    };
+  }, [umModalOpen]);
 
   const q = query.toString().toLowerCase().trim();
   const filtered = q
@@ -224,14 +246,14 @@ export default function UserManagement() {
           border: none; outline: none; background: transparent;
           font-size: 13px; width: 100%; color: #1F2430;
         }
-        .um .um-banner {
+        .um-banner {
           border-radius: 10px; padding: 12px 18px;
           font-size: 13px; font-weight: 600; margin-bottom: 20px;
         }
-        .um .um-error {
+        .um-error {
           background: #FBE3E0; border: 1px solid #E0665A; color: #D2483C;
         }
-        .um .um-success {
+        .um-success {
           background: #DCEEE1; border: 1px solid #2E9E6C; color: #1E7A52;
         }
         .um .panel {
@@ -249,21 +271,21 @@ export default function UserManagement() {
           white-space: nowrap;
         }
         .um td { border-bottom: 1px solid #F0EEE9; padding: 10px 12px; }
-        .um .um-id { font-weight: 700; color: #3E5EDB; }
-        .um .um-name { font-weight: 600; color: #182644; }
-        .um .um-status {
+        .um-id { font-weight: 700; color: #3E5EDB; }
+        .um-name { font-weight: 600; color: #182644; }
+        .um-status {
           display: inline-block; padding: 2px 9px; border-radius: 999px;
           color: #fff; font-size: 11.5px; font-weight: 700;
         }
-        .um .um-actions { display: flex; gap: 8px; }
-        .um .um-csv-btn {
+        .um-actions { display: flex; gap: 8px; }
+        .um-csv-btn {
           background: #182644; color: #fff; border: none; padding: 10px 18px; border-radius: 9px;
           font-size: 13px; font-weight: 600; cursor: pointer;
           display: inline-flex; align-items: center; gap: 8px;
         }
-        .um .um-csv-btn:hover { background: #233766; }
-        .um .um-csv-export { background: #3E5EDB; }
-        .um .um-csv-export:hover { background: #3049B0; }
+        .um-csv-btn:hover { background: #233766; }
+        .um-csv-export { background: #3E5EDB; }
+        .um-csv-export:hover { background: #3049B0; }
         .um .btn-update, .um .btn-delete, .um .btn-suspend, .um .btn-restore {
           border: none; border-radius: 7px; font-size: 11.5px; font-weight: 700;
           padding: 6px 12px; cursor: pointer; color: #fff;
@@ -278,90 +300,91 @@ export default function UserManagement() {
         .um .btn-restore:hover { background: #3049B0; }
         .um .btn-delete { background: #D2483C; }
         .um .btn-delete:hover { background: #B93A30; }
-        .um .um-suspend-msg {
+        .um-suspend-msg {
           font-size: 11.5px; color: #9A8F80; font-style: italic;
           margin-top: 4px; max-width: 220px; line-height: 1.4;
         }
-        .um .um-textarea { resize: vertical; min-height: 90px; font-family: inherit; }
-        .um .um-suspend-btn {
+        .um-textarea { resize: vertical; min-height: 90px; font-family: inherit; }
+        .um-suspend-btn {
           flex: 1; padding: 11px 0; border-radius: 10px;
           border: none; background: #D2483C; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer;
           display: inline-flex; align-items: center; justify-content: center; gap: 8px;
           box-shadow: 0 6px 16px rgba(210,72,60,0.35);
         }
-        .um .um-suspend-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-        .um .um-empty { color: #6B7280; font-size: 13.5px; padding: 24px 0; }
-        .um .um-overlay {
+        .um-suspend-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .um-empty { color: #6B7280; font-size: 13.5px; padding: 24px 0; }
+        .um-overlay {
           position: fixed; inset: 0; z-index: 9998;
-          display: flex; align-items: center; justify-content: center;
-          background: rgba(0,0,0,0.5); backdrop-filter: blur(4px);
+          background: rgba(15,23,42,0.2); display: flex; align-items: center; justify-content: center;
+          padding: 20px; overflow: hidden; touch-action: none; overscroll-behavior: contain;
           animation: umFade 0.25s ease;
         }
-        .um .um-modal {
+        .app.um-modal-open .main { filter: blur(5px); }
+        .um-modal {
           background: #fff; border-radius: 16px; padding: 26px 28px;
           width: min(92vw, 460px); max-height: 90vh; overflow-y: auto;
-          box-shadow: 0 12px 40px rgba(0,0,0,0.2);
+          box-shadow: 0 25px 70px rgba(15,23,42,0.4);
           animation: umPop 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         }
-        .um .um-modal-head {
+        .um-modal-head {
           display: flex; align-items: center; justify-content: space-between;
           margin-bottom: 20px;
         }
-        .um .um-modal-title {
+        .um-modal-title {
           font-family: 'Poppins', sans-serif; font-weight: 600;
           font-size: 17px; color: #182644;
         }
-        .um .um-close {
+        .um-close {
           background: none; border: none; cursor: pointer;
           color: #9A8F80; padding: 4px; border-radius: 8px;
         }
-        .um .um-close:hover { background: #F6F4EF; color: #182644; }
-        .um .um-field { margin-bottom: 14px; }
-        .um .um-label {
+        .um-close:hover { background: #F6F4EF; color: #182644; }
+        .um-field { margin-bottom: 14px; }
+        .um-label {
           display: block; font-size: 12.5px; font-weight: 600;
           color: #182644; margin-bottom: 6px;
         }
-        .um .um-input {
+        .um-input {
           width: 100%; padding: 10px 12px; font-size: 13px;
           border: 1px solid #E5E7EB; border-radius: 9px;
           background: #FBF4EE; color: #1F2430; outline: none;
         }
-        .um .um-input:focus { border-color: #3E5EDB; }
-        .um .um-check {
+        .um-input:focus { border-color: #3E5EDB; }
+        .um-check {
           display: flex; align-items: center; gap: 8px;
           font-size: 13px; font-weight: 600; color: #182644;
         }
-        .um .um-modal-foot {
+        .um-modal-foot {
           display: flex; gap: 12px; margin-top: 22px;
         }
-        .um .um-cancel {
+        .um-cancel {
           flex: 1; padding: 11px 0; border-radius: 10px;
           border: 1.5px solid #E5E7EB; background: #F6F4EF;
           color: #6B7280; font-size: 14px; font-weight: 600;
           cursor: pointer;
         }
-        .um .um-save {
+        .um-save {
           flex: 1; padding: 11px 0; border-radius: 10px;
           border: none; background: #3E5EDB; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer;
           display: inline-flex; align-items: center; justify-content: center; gap: 8px;
           box-shadow: 0 6px 16px rgba(62,94,219,0.35);
         }
-        .um .um-save:disabled { opacity: 0.6; cursor: not-allowed; }
-        .um .um-confirm-icon {
+        .um-save:disabled { opacity: 0.6; cursor: not-allowed; }
+        .um-confirm-icon {
           width: 56px; height: 56px; margin: 0 auto 14px;
           border-radius: 50%;
           display: flex; align-items: center; justify-content: center;
         }
-        .um .um-delete-btn {
+        .um-delete-btn {
           flex: 1; padding: 11px 0; border-radius: 10px;
           border: none; background: #D2483C; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer;
           display: inline-flex; align-items: center; justify-content: center; gap: 8px;
           box-shadow: 0 6px 16px rgba(210,72,60,0.35);
         }
-        .um .um-delete-btn:hover { background: #B93A30; }
+        .um-delete-btn:hover { background: #B93A30; }
         @keyframes umFade { from { opacity: 0; } to { opacity: 1; } }
         @keyframes umPop {
           from { opacity: 0; transform: scale(0.92); }
@@ -500,7 +523,7 @@ export default function UserManagement() {
         )}
       </div>
 
-      {editing && (
+      {editing && createPortal(
         <div className="um-overlay">
           <div className="um-modal">
             <div className="um-modal-head">
@@ -579,10 +602,11 @@ export default function UserManagement() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+          document.body
       )}
 
-      {suspendTarget && (
+      {suspendTarget && createPortal(
         <div className="um-overlay">
           <div className="um-modal">
             <div className="um-modal-head">
@@ -622,10 +646,11 @@ export default function UserManagement() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+          document.body
       )}
 
-      {confirm && (
+      {confirm && createPortal(
         <div className="um-overlay">
           <div className="um-modal" style={{ textAlign: "center", maxWidth: 420 }}>
             <div
@@ -662,7 +687,8 @@ export default function UserManagement() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+          document.body
       )}
     </div>
   );

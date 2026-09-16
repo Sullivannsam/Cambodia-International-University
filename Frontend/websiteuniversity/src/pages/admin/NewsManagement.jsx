@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   Search, Loader2, Pencil, Trash2, X, Plus, Newspaper, Upload
 } from "lucide-react";
@@ -42,6 +43,27 @@ export default function NewsManagement() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const nmModalOpen = !!(modal || confirm);
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const appEl = document.querySelector(".app");
+    if (nmModalOpen) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      if (appEl) appEl.classList.add("nm-modal-open");
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("nm-modal-open");
+    }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("nm-modal-open");
+    };
+  }, [nmModalOpen]);
 
   const openAdd = () => {
     setForm(emptyForm());
@@ -201,63 +223,65 @@ export default function NewsManagement() {
         .nm .btn-remove:hover { background: #B93A30; }
         .nm .status-pill { color: #fff; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
         .nm .news-title-cell { max-width: 320px; font-weight: 600; color: #182644; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .nm .nm-overlay {
-          position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.5);
-          backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center;
+        .nm-overlay {
+          position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,0.2);
+          display: flex; align-items: center; justify-content: center;
+          padding: 20px; overflow: hidden; touch-action: none; overscroll-behavior: contain;
           animation: nmFade 0.25s ease;
         }
-        .nm .nm-modal { background: #fff; border-radius: 16px; padding: 22px 24px; width: min(92vw, 480px); max-height: 88vh; overflow-y: auto; animation: nmPop 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
-        .nm .nm-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-        .nm .nm-modal-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 16px; color: #182644; }
-        .nm .nm-close { background: #F6F4EF; border: none; border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #6B7280; cursor: pointer; }
-        .nm .nm-field { margin-bottom: 14px; }
-        .nm .nm-label { display: block; font-size: 12.5px; font-weight: 600; color: #182644; margin-bottom: 6px; }
-        .nm .nm-input {
+        .app.nm-modal-open .main { filter: blur(5px); }
+        .nm-modal { background: #fff; border-radius: 16px; padding: 22px 24px; width: min(92vw, 480px); max-height: 88vh; overflow-y: auto; animation: nmPop 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .nm-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+        .nm-modal-title { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 16px; color: #182644; }
+        .nm-close { background: #F6F4EF; border: none; border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #6B7280; cursor: pointer; }
+        .nm-field { margin-bottom: 14px; }
+        .nm-label { display: block; font-size: 12.5px; font-weight: 600; color: #182644; margin-bottom: 6px; }
+        .nm-input {
           width: 100%; padding: 11px 14px; border: 1.5px solid #E5E7EB; border-radius: 10px;
           font-size: 13.5px; outline: none; background: #FBFBF9; color: #1F2430;
         }
-        .nm .nm-input:focus { border-color: #3E5EDB; }
-        .nm .nm-input-row { display: flex; gap: 14px; }
-        .nm .nm-input-row .nm-field { flex: 1; }
-        .nm .nm-img-box {
+        .nm-input:focus { border-color: #3E5EDB; }
+        .nm-input-row { display: flex; gap: 14px; }
+        .nm-input-row .nm-field { flex: 1; }
+        .nm-img-box {
           display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px;
           border: 2px dashed #CBD0DB; border-radius: 10px; padding: 12px; cursor: pointer;
           background: #FBFBF9; color: #8A8378; font-size: 12px; text-align: center;
           transition: border-color 0.2s; min-height: 88px; overflow: hidden;
         }
-        .nm .nm-img-box:hover { border-color: #3E5EDB; color: #3E5EDB; }
-        .nm .nm-img-preview { max-width: 100%; max-height: 100px; border-radius: 8px; object-fit: cover; }
-        .nm .nm-img-remove {
+        .nm-img-box:hover { border-color: #3E5EDB; color: #3E5EDB; }
+        .nm-img-preview { max-width: 100%; max-height: 100px; border-radius: 8px; object-fit: cover; }
+        .nm-img-remove {
           margin-top: 8px; border: none; background: #FBE3E0; color: #D2483C; font-size: 12px;
           font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer;
         }
-        .nm .nm-textarea { resize: vertical; min-height: 110px; font-family: inherit; }
-        .nm .nm-toggle-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
-        .nm .nm-toggle { width: 40px; height: 22px; border-radius: 999px; border: none; cursor: pointer; position: relative; transition: background 0.2s; }
-        .nm .nm-toggle::after {
+        .nm-textarea { resize: vertical; min-height: 110px; font-family: inherit; }
+        .nm-toggle-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+        .nm-toggle { width: 40px; height: 22px; border-radius: 999px; border: none; cursor: pointer; position: relative; transition: background 0.2s; }
+        .nm-toggle::after {
           content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
           background: #fff; border-radius: 50%; transition: transform 0.2s;
         }
-        .nm .nm-toggle.on { background: #3E5EDB; }
-        .nm .nm-toggle.on::after { transform: translateX(18px); }
-        .nm .nm-toggle.off { background: #CBD0DB; }
-        .nm .nm-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
-        .nm .nm-cancel {
+        .nm-toggle.on { background: #3E5EDB; }
+        .nm-toggle.on::after { transform: translateX(18px); }
+        .nm-toggle.off { background: #CBD0DB; }
+        .nm-modal-foot { display: flex; gap: 12px; margin-top: 22px; }
+        .nm-cancel {
           flex: 1; padding: 11px 0; border-radius: 10px; border: 1.5px solid #E5E7EB;
           background: #F6F4EF; color: #6B7280; font-size: 14px; font-weight: 600; cursor: pointer;
         }
-        .nm .nm-save {
+        .nm-save {
           flex: 1; padding: 11px 0; border-radius: 10px; border: none; background: #3E5EDB; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
           justify-content: center; gap: 8px; box-shadow: 0 6px 16px rgba(62,94,219,0.35);
         }
-        .nm .nm-save:disabled { opacity: 0.6; cursor: not-allowed; }
-        .nm .nm-delete-btn {
+        .nm-save:disabled { opacity: 0.6; cursor: not-allowed; }
+        .nm-delete-btn {
           flex: 1; padding: 11px 0; border-radius: 10px; border: none; background: #D2483C; color: #fff;
           font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
           justify-content: center; gap: 8px; box-shadow: 0 6px 16px rgba(210,72,60,0.35);
         }
-        .nm .nm-icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; background: #FBE3E0; color: #D2483C; display: flex; align-items: center; justify-content: center; }
+        .nm-icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; background: #FBE3E0; color: #D2483C; display: flex; align-items: center; justify-content: center; }
         @keyframes nmFade { from { opacity: 0; } to { opacity: 1; } }
         @keyframes nmPop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
       `}</style>
@@ -337,7 +361,7 @@ export default function NewsManagement() {
         </div>
       )}
 
-      {modal && (
+      {modal && createPortal(
         <div className="nm-overlay">
           <div className="nm-modal">
             <div className="nm-modal-head">
@@ -434,7 +458,7 @@ export default function NewsManagement() {
         </div>
       )}
 
-      {confirm && (
+      {confirm && createPortal(
         <div className="nm-overlay">
           <div className="nm-modal" style={{ textAlign: "center", maxWidth: 420 }}>
             <div className="nm-icon"><Trash2 size={26} /></div>

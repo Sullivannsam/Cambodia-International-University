@@ -1,9 +1,19 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
-  Search, Loader2, CheckCircle2, XCircle
+  Search, Loader2, CheckCircle2, XCircle, PenLine
 } from "lucide-react";
 import { getEnrollments, getEnrollment, updateEnrollmentStatus } from "../../services/endpoints";
 import { useLanguage } from "../../context/LanguageContext";
+
+const STATUS_META = {
+  PENDING: { bg: "#FDF0D9", color: "#9A6B00", labelKey: "Pending" },
+  DRAFT: { bg: "#EEEEEE", color: "#64748B", labelKey: "Draft" },
+  APPROVED: { bg: "#E3F0E7", color: "#1E7A4E", labelKey: "Approved" },
+  REJECTED: { bg: "#FBE3E0", color: "#D2483C", labelKey: "Rejected" },
+};
+
+const majorLabel = (e) => (e && (e.field || e.major || e.course)) ? (e.field || e.major || e.course) : "—";
 
 export default function EnrollmentManagement({ onPendingChange }) {
   const { t } = useLanguage();
@@ -12,10 +22,13 @@ export default function EnrollmentManagement({ onPendingChange }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [selected, setSelected] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectComment, setRejectComment] = useState("");
   const [rejectSubmitting, setRejectSubmitting] = useState(false);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftQuery, setDraftQuery] = useState("");
 
   const load = async () => {
     setLoading(true);
@@ -36,17 +49,32 @@ export default function EnrollmentManagement({ onPendingChange }) {
 
   useEffect(() => { load(); }, []);
 
-  const setStatus = async (item, status, comment) => {
-    if (status === "REJECTED" && comment === undefined) {
-      // Open the comment modal instead of calling the API immediately.
-      setRejectTarget(item);
-      setRejectComment("");
-      return;
+  const modalOpen = draftOpen || !!selected || !!rejectTarget;
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const appEl = document.querySelector(".app");
+    if (modalOpen) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      if (appEl) appEl.classList.add("em-overlay-open");
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("em-overlay-open");
     }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("em-overlay-open");
+    };
+  }, [modalOpen]);
+
+  const runAction = async (item, status, comment) => {
     setNotice("");
     setError("");
     try {
-      const res = await updateEnrollmentStatus(item.id, status, status === "REJECTED" ? comment : undefined);
+      const res = await updateEnrollmentStatus(item.id, status, comment);
       if (res && res.error) {
         setError(res.message || t("Could not update this application."));
         return;
@@ -55,42 +83,56 @@ export default function EnrollmentManagement({ onPendingChange }) {
       setError(err?.message || t("Could not update this application."));
       return;
     }
-    const next = list.map(e => e.id === item.id ? { ...e, status, rejectComment: status === "REJECTED" ? comment : e.rejectComment } : e);
+    const next = list.map(e => e.id === item.id ? { ...e, status } : e);
     setList(next);
     setSelected(s => s && s.id === item.id ? { ...s, status } : s);
     onPendingChange?.(next.filter(e => e.status === "PENDING").length);
-    setNotice(`${t("Enrollment for")} ${item.name} ${status === "APPROVED" ? t("approved") : t("rejected")}${t(".")}`);
+    const verb = { APPROVED: t("approved"), REJECTED: t("rejected"), DRAFT: t("moved to draft") }[status] || status;
+    setNotice(`${t("Enrollment for")} ${item.name} ${verb}${t(".")}`);
     setSelected(null);
   };
 
-  const batchSetStatus = async (status, comment) => {
-    setError("");
-    setNotice("");
-    const pending = list.filter(e => e.status === "PENDING");
-    if (!pending.length) return;
-    if (status === "REJECTED" && comment === undefined) {
-      setRejectTarget({ batch: true, items: pending });
-      setRejectComment("");
-      return;
-    }
-    await Promise.all(pending.map(e => updateEnrollmentStatus(e.id, status, status === "REJECTED" ? comment : undefined).catch(() => {})));
-    const next = list.map(e => e.status === "PENDING" ? { ...e, status, rejectComment: status === "REJECTED" ? comment : e.rejectComment } : e);
-    setList(next);
-    onPendingChange?.(next.filter(e => e.status === "PENDING").length);
-    setNotice(`${t("Batch")} ${status === "APPROVED" ? t("approved") : t("rejected")} ${pending.length} ${t("pending enrollment(s).")}`);
+  const requestReject = (item, to) => {
+    setRejectTarget({ item, to });
+    setRejectComment("");
   };
 
   const confirmReject = async () => {
     if (!rejectTarget || !rejectComment.trim()) return;
     setRejectSubmitting(true);
+    const target = rejectTarget.to || "DRAFT";
     if (rejectTarget.batch) {
-      await batchSetStatus("REJECTED", rejectComment.trim());
+      const items = rejectTarget.items;
+      await Promise.all(items.map(e => updateEnrollmentStatus(e.id, target, rejectComment.trim()).catch(() => {})));
+      const next = list.map(e => items.some(x => x.id === e.id) ? { ...e, status: target } : e);
+      setList(next);
+      onPendingChange?.(next.filter(e => e.status === "PENDING").length);
+      setNotice(`${t("Batch")} ${t("moved to draft")} ${items.length} ${t("pending enrollment(s).")}`);
     } else {
-      await setStatus(rejectTarget, "REJECTED", rejectComment.trim());
+      await runAction(rejectTarget.item, target, rejectComment.trim());
     }
     setRejectSubmitting(false);
     setRejectTarget(null);
     setRejectComment("");
+  };
+
+  const batchMoveToDraft = async () => {
+    setError("");
+    setNotice("");
+    const pending = list.filter(e => e.status === "PENDING");
+    if (!pending.length) return;
+    try {
+      await Promise.all(pending.map(e => updateEnrollmentStatus(e.id, "DRAFT").then(r => {
+        if (r && r.error) throw new Error(r.message || "Error");
+      })));
+      const ids = new Set(pending.map(e => e.id));
+      const next = list.map(e => ids.has(e.id) ? { ...e, status: "DRAFT" } : e);
+      setList(next);
+      onPendingChange?.(next.filter(e => e.status === "PENDING").length);
+      setNotice(`${t("Batch")} ${t("moved to draft")} ${pending.length} ${t("pending enrollment(s).")}`);
+    } catch (err) {
+      setError(err?.message || t("Could not update this application."));
+    }
   };
 
   const openDetail = async (row) => {
@@ -103,17 +145,28 @@ export default function EnrollmentManagement({ onPendingChange }) {
     }
   };
 
-  const filtered = list.filter(e =>
-    (e.name + e.studentId + e.courseCode + e.course).toLowerCase().includes(query.toLowerCase())
-  );
+  const filtered = list.filter(e => {
+    const q = query.trim().toLowerCase();
+    const qMatch = !q || [e.name, e.studentId, e.major, e.field, e.course, e.courseCode, e.degree, e.status]
+      .filter(Boolean)
+      .some(v => String(v).toLowerCase().includes(q));
+    const sMatch = statusFilter === "ALL" || e.status === statusFilter;
+    return qMatch && sMatch;
+  });
 
   const badge = (s) => {
-    if (s === "APPROVED") return { bg: "#E3F0E7", color: "#1E7A4E", label: t("Approved") };
-    if (s === "REJECTED") return { bg: "#FBE3E0", color: "#D2483C", label: t("Rejected") };
-    return { bg: "#FDF0D9", color: "#9A6B00", label: t("Pending") };
+    const m = STATUS_META[s] || STATUS_META.PENDING;
+    return { bg: m.bg, color: m.color, label: t(m.labelKey) };
   };
 
+  const countBy = (s) => list.filter(e => e.status === s).length;
+
   const pendingCount = list.filter(e => e.status === "PENDING").length;
+
+  const draftQueryL = draftQuery.trim().toLowerCase();
+  const draftItems = list.filter(e => e.status === "DRAFT" && (!draftQueryL || [e.name, e.studentId, e.major, e.field, e.course, e.courseCode, e.degree]
+    .filter(Boolean)
+    .some(v => String(v).toLowerCase().includes(draftQueryL))));
 
   return (
     <div className="em-wrap">
@@ -143,8 +196,8 @@ export default function EnrollmentManagement({ onPendingChange }) {
         .em-banner { background: #E3F0E7; border: 1px solid #2E9E6C; color: #1E7A4E; border-radius: 10px; padding: 12px 16px; font-size: 13px; margin-bottom: 16px; font-weight: 600; }
         .em-error { background: #FBE3E0; border: 1px solid #E0665A; color: #D2483C; border-radius: 10px; padding: 12px 16px; font-size: 13px; margin-bottom: 16px; }
         .em-empty { text-align: center; padding: 40px; color: #9CA3AF; font-size: 13.5px; background: #fff; border-radius: 14px; }
-        .em-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 1000; }
-        .em-modal { background: #fff; border-radius: 18px; max-width: 620px; width: 100%; max-height: 88vh; overflow: auto; box-shadow: 0 25px 70px rgba(15,23,42,0.4); }
+        .em-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.2); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 1000; overflow: hidden; touch-action: none; overscroll-behavior: contain; animation: emFade .25s ease; }
+        .em-modal { background: #fff; border-radius: 18px; max-width: 620px; width: 100%; max-height: 88vh; overflow: auto; box-shadow: 0 25px 70px rgba(15,23,42,0.4); animation: emPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
         .em-modal-head { position: relative; padding: 26px 24px 24px; background: linear-gradient(135deg,#3E5EDB,#6C8CFF); color: #fff; display: flex; align-items: center; gap: 14px; }
         .em-avatar { width: 54px; height: 54px; border-radius: 15px; background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.35); display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 800; color: #fff; letter-spacing: 0.5px; flex-shrink: 0; }
         .em-hero { flex: 1; min-width: 0; }
@@ -179,21 +232,32 @@ export default function EnrollmentManagement({ onPendingChange }) {
       <div className="em-head">
         <div className="em-title">{t("Enrollment Requests")}</div>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <div className="em-search"><Search size={15} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("Search by name, ID, course...")} /></div>
+          <div className="em-search"><Search size={15} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("Search by name, ID, major...")} /></div>
+          <button className="em-batch em-batch-draft" onClick={() => setDraftOpen(true)}>
+            <PenLine size={14} /> {t("Draft")} ({countBy("DRAFT")})
+          </button>
           {pendingCount > 0 && (
             <>
-              <button className="em-batch" onClick={() => batchSetStatus("APPROVED")}><CheckCircle2 size={14} /> {t("Approve all")} ({pendingCount})</button>
-              <button className="em-batch em-batch-danger" onClick={() => batchSetStatus("REJECTED")}><XCircle size={14} /> {t("Reject all")} ({pendingCount})</button>
+              <button className="em-batch" onClick={batchMoveToDraft}><CheckCircle2 size={14} /> {t("Approve all")} ({pendingCount})</button>
+              <button className="em-batch em-batch-danger" onClick={() => setRejectTarget({ batch: true, items: list.filter(e => e.status === "PENDING"), to: "DRAFT" })}><XCircle size={14} /> {t("Reject all")} ({pendingCount})</button>
             </>
           )}
         </div>
       </div>
 
       <div className="em-stats">
-        <div className="em-stat"><div className="em-stat-value">{list.length}</div><div className="em-stat-label">{t("Total")}</div></div>
-        <div className="em-stat"><div className="em-stat-value" style={{ color: "#D69A1E" }}>{pendingCount}</div><div className="em-stat-label">{t("Pending")}</div></div>
-        <div className="em-stat"><div className="em-stat-value" style={{ color: "#1E7A4E" }}>{list.filter(e => e.status === "APPROVED").length}</div><div className="em-stat-label">{t("Approved")}</div></div>
-        <div className="em-stat"><div className="em-stat-value" style={{ color: "#D2483C" }}>{list.filter(e => e.status === "REJECTED").length}</div><div className="em-stat-label">{t("Rejected")}</div></div>
+        {[
+          { key: "ALL", value: list.length, label: t("Total") },
+          { key: "PENDING", value: pendingCount, label: t("Pending"), color: "#D69A1E" },
+          { key: "DRAFT", value: countBy("DRAFT"), label: t("Draft"), color: "#64748B" },
+          { key: "APPROVED", value: countBy("APPROVED"), label: t("Approved"), color: "#1E7A4E" },
+          { key: "REJECTED", value: countBy("REJECTED"), label: t("Rejected"), color: "#D2483C" },
+        ].map(s => (
+          <button key={s.key} className={"em-stat" + (statusFilter === s.key ? " em-stat-active" : "")} onClick={() => setStatusFilter(s.key)}>
+            <div className="em-stat-value" style={s.color ? { color: s.color } : undefined}>{s.value}</div>
+            <div className="em-stat-label">{s.label}</div>
+          </button>
+        ))}
       </div>
 
       {notice && <div className="em-banner">{notice}</div>}
@@ -205,7 +269,7 @@ export default function EnrollmentManagement({ onPendingChange }) {
         <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
 <table className="em-table">
           <thead>
-            <tr><th>{t("Student")}</th><th>{t("Course")}</th><th>{t("Degree")}</th><th>{t("Start")}</th><th>{t("Status")}</th><th>{t("Actions")}</th></tr>
+            <tr><th>{t("Student")}</th><th>{t("Major")}</th><th>{t("Degree")}</th><th>{t("Start")}</th><th>{t("Status")}</th><th>{t("Actions")}</th></tr>
           </thead>
           <tbody>
             {filtered.map(e => {
@@ -213,16 +277,16 @@ export default function EnrollmentManagement({ onPendingChange }) {
               return (
                 <tr key={e.id} style={{ cursor: "pointer" }} onClick={() => openDetail(e)}>
                   <td style={{ fontWeight: 600, color: "#182644" }}>{e.name}</td>
-                  <td>{e.course}</td>
+                  <td>{majorLabel(e)}</td>
                   <td style={{ color: "#3E5EDB", fontWeight: 700 }}>{e.courseCode}</td>
                   <td>{e.date}</td>
                   <td><span className="em-badge" style={{ background: b.bg, color: b.color }}>{b.label}</span></td>
                   <td>
                     <div className="em-actions" onClick={(ev) => ev.stopPropagation()}>
-                      <button className="em-btn" style={{ background: "#E3F0E7", color: "#1E7A4E" }} disabled={e.status === "APPROVED"} onClick={() => setStatus(e, "APPROVED")}>
+                      <button className="em-btn" style={{ background: "#E3F0E7", color: "#1E7A4E" }} disabled={e.status === "APPROVED" || e.status === "DRAFT"} onClick={() => runAction(e, "DRAFT")}>
                         <CheckCircle2 size={13} /> {t("Approve")}
                       </button>
-                      <button className="em-btn" style={{ background: "#FBE3E0", color: "#D2483C" }} disabled={e.status === "REJECTED"} onClick={() => setStatus(e, "REJECTED")}>
+                      <button className="em-btn" style={{ background: "#FBE3E0", color: "#D2483C" }} disabled={e.status === "REJECTED" || e.status === "DRAFT"} onClick={() => requestReject(e, "DRAFT")}>
                         <XCircle size={13} /> {t("Reject")}
                       </button>
                     </div>
@@ -250,8 +314,8 @@ export default function EnrollmentManagement({ onPendingChange }) {
         const contact = [
           ["Email", selected.email], ["Phone", selected.phone],
         ].filter(([, v]) => (v ?? "") !== "");
-        const program = [
-          ["Major", selected.course], ["Degree", selected.courseCode],
+const program = [
+          ["Major", majorLabel(selected)], ["Degree", selected.courseCode],
           ["Year", selected.year], ["Start Date", selected.startDate],
         ].filter(([, v]) => (v ?? "") !== "");
         const section = (title, items) => items.length ? (
@@ -293,14 +357,14 @@ export default function EnrollmentManagement({ onPendingChange }) {
             </div>
           </div>
         );
-        return (
+        return createPortal(
           <div className="em-modal-backdrop" onClick={() => setSelected(null)}>
             <div className="em-modal" onClick={(ev) => ev.stopPropagation()}>
               <div className="em-modal-head">
                 <div className="em-avatar">{initials}</div>
                 <div className="em-hero">
                   <div className="em-hero-name">{nameParts.join(" ") || selected.name}</div>
-                  <div className="em-hero-sub">{[selected.course, selected.courseCode].filter(Boolean).join(" · ")}</div>
+                  <div className="em-hero-sub">{[majorLabel(selected), selected.courseCode].filter(Boolean).join(" · ")}</div>
                 </div>
                 <span className="em-hero-badge" style={{ color: badgeStyle.color }}>{badgeStyle.label}</span>
                 <button className="em-modal-close" onClick={() => setSelected(null)}>×</button>
@@ -321,27 +385,28 @@ export default function EnrollmentManagement({ onPendingChange }) {
               </div>
               {selected.status && (
                 <div className="em-modal-actions">
-                  <button className="em-approve" disabled={selected.status === "APPROVED"} onClick={() => setStatus(selected, "APPROVED")}>
-                    <CheckCircle2 size={15} /> {t("Approve")}
+                  <button className="em-approve" disabled={selected.status === "APPROVED" || selected.status === "DRAFT"} onClick={() => runAction(selected, "DRAFT")}>
+                    <CheckCircle2 size={15} /> {t("Approve & Move to Draft")}
                   </button>
-                  <button className="em-reject" disabled={selected.status === "REJECTED"} onClick={() => setStatus(selected, "REJECTED")}>
-                    <XCircle size={15} /> {t("Reject")}
+                  <button className="em-reject" disabled={selected.status === "REJECTED" || selected.status === "DRAFT"} onClick={() => requestReject(selected, "DRAFT")}>
+                    <XCircle size={15} /> {t("Reject & Move to Draft")}
                   </button>
                 </div>
               )}
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
 
-      {rejectTarget && (
+      {rejectTarget && createPortal(
         <div className="em-modal-backdrop" onClick={() => !rejectSubmitting && setRejectTarget(null)}>
           <div className="em-reject-modal" onClick={(ev) => ev.stopPropagation()}>
             <div className="em-reject-title">
               <XCircle size={18} style={{ color: "#D2483C" }} />
               {rejectTarget.batch
                 ? `${t("Reject")} ${rejectTarget.items.length} ${t("pending enrollment(s)")}`
-                : `${t("Reject application for")} ${rejectTarget.name}`}
+                : `${t("Reject application for")} ${rejectTarget.item?.name ?? rejectTarget.name}`}
             </div>
             <p className="em-reject-sub">
               {t("Please explain what's missing or wrong so the applicant knows what to fix. This will be emailed to them, and they won't need to pay again when they resubmit.")}
@@ -361,16 +426,56 @@ export default function EnrollmentManagement({ onPendingChange }) {
               </button>
               <button className="em-reject-confirm" disabled={rejectSubmitting || !rejectComment.trim()} onClick={confirmReject}>
                 {rejectSubmitting ? <Loader2 size={15} className="em-reject-spin" /> : <XCircle size={15} />}
-                {rejectSubmitting ? t("Rejecting...") : t("Reject & Notify Applicant")}
+                {rejectSubmitting ? t("Rejecting...") : (rejectTarget.to === "REJECTED" ? t("Reject & Notify Applicant") : t("Move to Draft & Notify Applicant"))}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+          document.body
+      )}
+
+      {draftOpen && createPortal(
+        <div className="em-draft-overlay" onClick={() => setDraftOpen(false)}>
+          <div className="em-draft-modal" onClick={(ev) => ev.stopPropagation()}>
+            <div className="em-draft-head">
+              <div className="em-draft-title">
+                <PenLine size={18} style={{ color: "#64748B" }} />
+                {t("Draft Applications")} ({draftItems.length})
+              </div>
+              <button className="em-draft-close" onClick={() => setDraftOpen(false)} aria-label={t("Close")}>×</button>
+            </div>
+            <div className="em-draft-search">
+              <Search size={15} />
+              <input value={draftQuery} onChange={e => setDraftQuery(e.target.value)} placeholder={t("Search by name, ID, major...")} />
+            </div>
+            <div className="em-draft-list">
+              {draftItems.length ? draftItems.map(e => (
+                  <div key={e.id} className="em-draft-row">
+                    <div className="em-draft-info">
+                      <div className="em-draft-name">{e.name}</div>
+                      <div className="em-draft-sub">{majorLabel(e)} · {e.courseCode || e.degree || "—"}</div>
+                    </div>
+                    <div className="em-actions">
+                      <button className="em-btn" style={{ background: "#E3F0E7", color: "#1E7A4E" }} onClick={() => runAction(e, "APPROVED")}>
+                        <CheckCircle2 size={13} /> {t("Approve")}
+                      </button>
+                      <button className="em-btn" style={{ background: "#FBE3E0", color: "#D2483C" }} onClick={() => requestReject(e, "REJECTED")}>
+                        <XCircle size={13} /> {t("Reject")}
+                      </button>
+                    </div>
+                  </div>
+                )) : (
+                <div className="em-empty">{t("No draft applications.")}</div>
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       <style>{`
         @keyframes emspin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
-        .em-reject-modal { background: #fff; border-radius: 18px; max-width: 480px; width: 100%; padding: 24px; box-shadow: 0 25px 70px rgba(15,23,42,0.4); }
+        .em-reject-modal { background: #fff; border-radius: 18px; max-width: 480px; width: 100%; padding: 24px; box-shadow: 0 25px 70px rgba(15,23,42,0.4); animation: emPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
         .em-reject-title { display: flex; align-items: center; gap: 8px; font-size: 15.5px; font-weight: 800; color: #182644; margin-bottom: 8px; }
         .em-reject-sub { font-size: 12.5px; color: #6B7280; line-height: 1.6; margin: 0 0 14px; }
         .em-reject-textarea { width: 100%; border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px 14px; font-size: 13.5px; font-family: inherit; resize: vertical; outline: none; color: #1F2430; }
@@ -380,6 +485,26 @@ export default function EnrollmentManagement({ onPendingChange }) {
         .em-reject-confirm { display: inline-flex; align-items: center; gap: 6px; border: none; background: #D2483C; color: #fff; border-radius: 10px; padding: 9px 18px; font-size: 13px; font-weight: 700; cursor: pointer; }
         .em-reject-confirm:disabled, .em-reject-cancel:disabled { opacity: 0.6; cursor: not-allowed; }
         .em-reject-spin { animation: emspin 1s linear infinite; }
+        .em-batch-draft { background: #EEEEEE; color: #64748B; }
+        .em-stat { cursor: pointer; text-align: left; font-family: inherit; transition: border-color .15s, box-shadow .15s; }
+        .em-stat:hover { border-color: #C7CDD9; }
+        .em-stat-active { border-color: #3E5EDB !important; box-shadow: 0 0 0 2px rgba(62,94,219,0.18); }
+        .em-draft-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,0.2); display: flex; align-items: center; justify-content: center; padding: 20px; overflow: hidden; touch-action: none; overscroll-behavior: contain; animation: emFade .25s ease; }
+        .em-draft-modal { background: #fff; border-radius: 18px; width: min(92vw, 560px); max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 70px rgba(15,23,42,0.4); animation: emPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .em-draft-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 20px 22px 16px; border-bottom: 1px solid #F0EEE9; }
+        .em-draft-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #182644; }
+        .em-draft-close { border: none; background: #F6F4EF; color: #6B7280; width: 30px; height: 30px; border-radius: 8px; font-size: 16px; line-height: 1; cursor: pointer; }
+        .em-draft-close:hover { background: #ECE7DE; }
+        .em-draft-search { display: flex; align-items: center; gap: 8px; background: #F6F4EF; border: 1px solid #E5E7EB; border-radius: 10px; padding: 9px 14px; margin: 14px 22px; color: #9CA3AF; }
+        .em-draft-search input { border: none; outline: none; background: none; font-size: 13px; width: 100%; color: #1F2430; }
+        .em-draft-list { overflow-y: auto; padding: 4px 22px 18px; display: flex; flex-direction: column; gap: 10px; }
+        .em-draft-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid #ECE6DC; border-radius: 12px; background: #FEFEFC; }
+        .em-draft-info { flex: 1; min-width: 0; }
+        .em-draft-name { font-weight: 700; color: #182644; font-size: 14px; }
+        .em-draft-sub { font-size: 12px; color: #7A8290; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .app.em-overlay-open .main { filter: blur(5px); }
+        @keyframes emFade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes emPop { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
       `}</style>
     </div>
   );

@@ -1,0 +1,9 @@
+createPortal\(
+document\.body
+,\s*document\.body
+,\s*body\s*\)
+,\s*body\s*,\s*document\.body
+const\s+body\s*=\s*document\.body
+typeof\s+document\s*!==\s*["']undefined["']
+modal\s*&&\s*createPortal
+confirm\s*&&\s*createPortal

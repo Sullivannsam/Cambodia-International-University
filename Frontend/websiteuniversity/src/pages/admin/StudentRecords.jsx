@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, X, CreditCard, UserCircle2, Mail, Phone, MapPin, Cake, GraduationCap, RefreshCcw } from 'lucide-react';
 import { getStudentRecords } from "../../services/endpoints";
 import { useLanguage } from "../../context/LanguageContext";
@@ -97,6 +98,26 @@ export default function StudentRecords() {
 
   useEffect(() => { load(); }, []);
 
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const appEl = document.querySelector(".app");
+    if (selected) {
+      root.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      if (appEl) appEl.classList.add("sd-modal-open");
+    } else {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("sd-modal-open");
+    }
+    return () => {
+      root.style.overflow = "";
+      body.style.overflow = "";
+      if (appEl) appEl.classList.remove("sd-modal-open");
+    };
+  }, [selected]);
+
   const filtered = useMemo(() => {
     const q = query.toLowerCase().trim();
     if (!q) return records;
@@ -116,8 +137,11 @@ export default function StudentRecords() {
         .sd-table tbody tr:hover td { background:rgba(62,94,219,0.05); }
         .sd-id { font-family:'SFMono-Regular',Consolas,monospace; font-weight:700; font-size:12.5px; color:#3E5EDB; }
         .sd-pay { font-size:11.5px; font-weight:700; padding:3px 11px; border-radius:999px; }
-        .sd-overlay { position:fixed; inset:0; background:rgba(15,23,42,0.5); z-index:70; display:flex; align-items:center; justify-content:center; padding:20px; }
-        .sd-modal { background:#fff; border-radius:14px; width:640px; max-width:100%; max-height:85vh; overflow-y:auto; box-shadow:0 24px 70px rgba(15,23,42,.35); }
+        .sd-overlay { position:fixed; inset:0; background:rgba(15,23,42,0.2); z-index:9999; display:flex; align-items:center; justify-content:center; padding:20px; overflow:hidden; touch-action:none; overscroll-behavior:contain; animation:sdFade .25s ease; }
+        .sd-modal { background:#fff; border-radius:14px; width:640px; max-width:100%; max-height:85vh; overflow-y:auto; box-shadow:0 24px 70px rgba(15,23,42,.35); animation:sdPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .app.sd-modal-open .main { filter: blur(5px); }
+        @keyframes sdFade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes sdPop { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
         .sd-row { display:flex; align-items:center; gap:12px; padding:11px 22px; border-bottom:1px solid #F0EEE9; }
         .sd-row-ico { width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center; background:#F2F4FB; color:#3E5EDB; flex-shrink:0; }
         .sd-row-label { font-size:12px; color:#7A8290; width:120px; flex-shrink:0; }
@@ -198,7 +222,7 @@ export default function StudentRecords() {
         </div>
       )}
 
-      {selected && (
+      {selected && createPortal(
         <div className="sd-overlay" onClick={() => setSelected(null)}>
           <div className="sd-modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 22px", background: "#182644", borderRadius: "14px 14px 0 0" }}>
@@ -262,7 +286,7 @@ export default function StudentRecords() {
               )}
             </div>
           </div>
-        </div>
+        </div>, document.body
       )}
     </div>
   );
