@@ -1,7 +1,7 @@
 package com.ciu.sys.Service;
 
-import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +18,7 @@ import com.ciu.sys.Model.Teacher;
 import com.ciu.sys.Model.TeacherAnnouncement;
 import com.ciu.sys.Repository.ScheduleRepository;
 import com.ciu.sys.Repository.StudentClassRepository;
+import com.ciu.sys.Repository.StudentRepository;
 import com.ciu.sys.Repository.TeacherAnnouncementRepository;
 import com.ciu.sys.Repository.TeacherRepository;
 
@@ -36,11 +37,27 @@ public class ScheduleService {
   @Autowired
   private StudentClassRepository classRepo;
 
-  private static final SecureRandom RANDOM = new SecureRandom();
-  private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  @Autowired
+  private StudentRepository studentRepository;
 
   public List<Schedule> getSchedule() {
-    return repo.findActive();
+    List<Schedule> list = repo.findActive();
+    Map<String, Integer> counts = new HashMap<>();
+    for (Schedule s : list) {
+      if (isBlank(s.getJoinCode())) {
+        continue;
+      }
+      counts.computeIfAbsent(s.getJoinCode(), code -> {
+        StudentClass cls = classRepo.findAllByGroup(code).stream().findFirst().orElse(null);
+        return cls == null ? 0 : studentRepository.findByClasses(cls).size();
+      });
+    }
+    for (Schedule s : list) {
+      if (!isBlank(s.getJoinCode())) {
+        s.setEnrolled(counts.getOrDefault(s.getJoinCode(), 0));
+      }
+    }
+    return list;
   }
 
   public List<Schedule> saveSchedule(List<Schedule> entries) {
@@ -100,39 +117,31 @@ public class ScheduleService {
       }
     }
 
-    // Assign one join code per block (year & semester of a major/field), shared by
-    // all its subject rows. Computed BEFORE the copy loop so existing rows still
-    // carry their DB code. A global save (null block params) must NOT stamp a
-    // single code on every block, so the code is derived per block below.
-    Map<String, String> blockCodes = new LinkedHashMap<>();
+    // Assign one class code per program (field + degree), shared by every block
+    // (year/semester) of that program. The section number auto-increments when a
+    // class is full, so the first Information Technology / Bachelor program is
+    // "ITB1", and the next cohort becomes "ITB2".
+    Map<String, String> programCodes = new LinkedHashMap<>();
     for (Schedule sample : entries) {
-      String key = blockKey(sample);
-      if (blockCodes.containsKey(key)) {
+      String key = programKey(sample);
+      if (programCodes.containsKey(key)) {
         continue;
       }
       boolean groupHasTeacher = entries.stream()
-          .anyMatch(s -> blockKey(s).equals(key) && !isBlank(s.getTeacher()));
+          .anyMatch(s -> programKey(s).equals(key) && !isBlank(s.getTeacher()));
       if (!groupHasTeacher) {
-        blockCodes.put(key, null);
+        programCodes.put(key, null);
         continue;
       }
       String code = existing.stream()
-          // Prefer the code already bound to this block's rows (matched by id), so
-          // re-saving the same block never regenerates a join code.
+          // Prefer the code already bound to this program so re-saving never
+          // regenerates a class code.
           .filter(s -> !isBlank(s.getJoinCode()))
-          .filter(s -> incomingIds.contains(s.getId()))
-          .filter(s -> sameBlock(s, sample.getMajor(), sample.getField(), sample.getLevel(), sample.getSemester(),
-              sample.getDegree()))
+          .filter(s -> sameProgram(s, sample))
           .map(Schedule::getJoinCode)
           .findFirst()
-          .orElseGet(() -> existing.stream()
-              .filter(s -> sameBlock(s, sample.getMajor(), sample.getField(), sample.getLevel(),
-                  sample.getSemester(), sample.getDegree()))
-              .filter(s -> !isBlank(s.getJoinCode()))
-              .map(Schedule::getJoinCode)
-              .findFirst()
-              .orElseGet(() -> generateUniqueCode(reservedCodes)));
-      blockCodes.put(key, code);
+          .orElseGet(() -> nextProgramCode(sample.getField(), sample.getDegree(), reservedCodes));
+      programCodes.put(key, code);
       reservedCodes.add(code);
     }
 
@@ -157,9 +166,10 @@ public class ScheduleService {
       added.add(e);
     }
     for (Schedule s : toSave) {
-      String code = blockCodes.get(blockKey(s));
+      String code = programCodes.get(programKey(s));
       if (code != null) {
         s.setJoinCode(code);
+        s.setSection(ClassCode.sectionOf(code, s.getField(), s.getDegree()));
       }
     }
 
@@ -177,9 +187,22 @@ public class ScheduleService {
     return saved;
   }
 
-  private String blockKey(Schedule s) {
-    return nz(s.getDegree()) + "\u0000" + nz(s.getMajor()) + "\u0000" + nz(s.getField()) + "\u0000"
-        + nz(s.getLevel()) + "\u0000" + nz(s.getSemester());
+  private String programKey(Schedule s) {
+    return nz(s.getField()) + "\u0000" + nz(s.getDegree());
+  }
+
+  private boolean sameProgram(Schedule s, Schedule sample) {
+    return eq(s.getField(), sample.getField()) && eq(s.getDegree(), sample.getDegree());
+  }
+
+  // Smallest unused section for a program: "ITB1", "ITB2", ...
+  private String nextProgramCode(String field, String degree, Set<String> used) {
+    String prefix = ClassCode.prefix(field, degree);
+    int section = 1;
+    while (used.contains(prefix + section)) {
+      section++;
+    }
+    return prefix + section;
   }
 
   private String nz(String v) {
@@ -198,19 +221,6 @@ public class ScheduleService {
 
   private boolean isBlank(String v) {
     return v == null || v.trim().isEmpty();
-  }
-
-  private String generateUniqueCode(Set<String> used) {
-
-    String code;
-    do {
-      char[] buf = new char[6];
-      for (int i = 0; i < buf.length; i++) {
-        buf[i] = CODE_CHARS.charAt(RANDOM.nextInt(CODE_CHARS.length()));
-      }
-      code = new String(buf);
-    } while (used.contains(code));
-    return code;
   }
 
   private void alertTeacher(Schedule s) {
@@ -265,6 +275,9 @@ public class ScheduleService {
     to.setInstructor(from.getInstructor());
     to.setTeacher(from.getTeacher());
     to.setJoinCode(from.getJoinCode());
+    to.setSection(from.getSection());
+    to.setCapacity(from.getCapacity());
+    to.setShift(from.getShift());
     to.setActive(true);
   }
 
@@ -290,6 +303,8 @@ public class ScheduleService {
       cls.setField(s.getField());
       cls.setYear(s.getLevel()); // "Year 1"
       cls.setShift(s.getSemester()); // "Semester 1"
+      cls.setSection(ClassCode.sectionOf(s.getJoinCode(), s.getField(), s.getDegree()));
+      cls.setCapacity(s.getCapacity() == null ? ClassCode.defaultCapacity() : s.getCapacity());
       classRepo.save(cls);
     }
 
@@ -304,7 +319,9 @@ public class ScheduleService {
     // Soft-delete orphaned classes whose code no longer maps to any active
     // schedule.
     for (StudentClass c : classRepo.findByActiveTrue()) {
-      if (!activeCodes.contains(c.getGroup())) {
+      // Keep sections that still hold students (e.g. an auto-created "ITB2" has no
+      // schedule row of its own but must survive).
+      if (!activeCodes.contains(c.getGroup()) && studentRepository.findByClasses(c).isEmpty()) {
         c.setActive(false);
         classRepo.save(c);
       }

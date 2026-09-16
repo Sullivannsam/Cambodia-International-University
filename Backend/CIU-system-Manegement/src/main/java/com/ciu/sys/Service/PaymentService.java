@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.ciu.sys.Model.Payment;
 import com.ciu.sys.Model.Schedule;
@@ -16,6 +17,7 @@ import com.ciu.sys.Repository.PaymentRepository;
 import com.ciu.sys.Repository.ScheduleRepository;
 import com.ciu.sys.Repository.StudentClassRepository;
 import com.ciu.sys.Repository.StudentRepository;
+import com.ciu.sys.Repository.TeacherRepository;
 
 @Service
 public class PaymentService {
@@ -34,6 +36,9 @@ public class PaymentService {
 
   @Autowired
   private StudentRepository studentRepository;
+
+  @Autowired
+  private TeacherRepository teacherRepository;
 
   public Payment paymentInstitute(Payment payment) {
 
@@ -127,6 +132,7 @@ public class PaymentService {
     return Map.of("ok", true, "message", "Payment successful.");
   }
 
+  @Transactional
   public Map<String, Object> payTuition(StudentAccount student) {
 
     Map<String, Object> q = tuitionService.quote(student);
@@ -156,6 +162,7 @@ public class PaymentService {
     return q;
   }
 
+  @Transactional
   public StudentClass matchClass(String major, String degree, String field, int year, int semester) {
 
     String level = "Year " + year;
@@ -180,8 +187,43 @@ public class PaymentService {
     if (chosen == null)
       return null;
 
-    return studentClassRepository.findByGroup(chosen.getJoinCode())
-        .stream().findFirst().orElse(null);
+    // Every section of this program, lowest first. The pessimistic lock stops two
+    // students from grabbing the same last free seat at the same time.
+    String prefix = ClassCode.prefix(chosen.getField(), chosen.getDegree());
+    List<StudentClass> sections = studentClassRepository.lockByPrefix(prefix);
+
+    StudentClass open = sections.stream()
+        .filter(c -> studentRepository.findByClasses(c).size() < sectionCapacity(c))
+        .findFirst()
+        .orElse(null);
+    if (open != null)
+      return open;
+
+    // Class is full -> open the next section: ITB1 -> ITB2 -> ITB3 ...
+    int next = sections.stream()
+        .mapToInt(c -> c.getSection() == null ? 1 : c.getSection())
+        .max().orElse(0) + 1;
+
+    StudentClass created = new StudentClass();
+    created.setGroup(ClassCode.of(chosen.getField(), chosen.getDegree(), next));
+    created.setSection(next);
+    created.setCapacity(sectionCapacity(chosen));
+    created.setMajor(chosen.getMajor());
+    created.setDegree(chosen.getDegree());
+    created.setField(chosen.getField());
+    created.setYear(level);
+    created.setShift(sem);
+    created.setTeacher(teacherRepository.findByEmail(chosen.getTeacher()).orElse(null));
+    created.setActive(true);
+    return studentClassRepository.save(created);
+  }
+
+  private int sectionCapacity(StudentClass c) {
+    return c.getCapacity() == null ? ClassCode.defaultCapacity() : c.getCapacity();
+  }
+
+  private int sectionCapacity(Schedule s) {
+    return s.getCapacity() == null ? ClassCode.defaultCapacity() : s.getCapacity();
   }
 
   private boolean matchesDegree(String scheduleDegree, String studentDegree) {

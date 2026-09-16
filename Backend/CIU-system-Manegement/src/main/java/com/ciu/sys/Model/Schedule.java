@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.Data;
 
 @Entity
@@ -61,6 +62,19 @@ public class Schedule {
 
   @Column(name = "JoinCode")
   private String joinCode;
+
+  @Column(name = "Section")
+  private Integer section = 1;
+
+  @Column(name = "Capacity")
+  private Integer capacity = 30;
+
+  @Column(name = "Shift")
+  private String shift;
+
+  // Computed on read (number of students in this class), never persisted.
+  @Transient
+  private Integer enrolled = 0;
 
   @Column(name = "IsActive")
   private boolean active = true;

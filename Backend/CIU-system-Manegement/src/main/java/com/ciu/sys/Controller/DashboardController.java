@@ -59,4 +59,9 @@ public class DashboardController {
     return ResponseEntity.ok(dashboardService.getClasses());
   }
 
+  @GetMapping("/classes/{code}/students")
+  public List<Map<String, Object>> getStudentByClassCode(@PathVariable String code) {
+    return dashboardService.getStudentsByClassCode(code);
+  }
+
 }

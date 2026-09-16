@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.Locale;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -167,10 +168,36 @@ public class DashboardService {
           "code", c.getGroup() == null ? "" : c.getGroup(),
           "title", (c.getMajor() == null ? "" : c.getMajor()) + " "
               + (c.getYear() == null ? "" : c.getYear()),
+          "major", c.getMajor() == null ? "" : c.getMajor(),
+          "year", c.getYear() == null ? "" : c.getYear(),
+          "semester", c.getShift() == null ? "" : c.getShift(),
           "schedule", c.getShift() == null ? "" : c.getShift(),
           "students", count,
           "credits", 3));
     }
     return result;
   }
+
+  public List<Map<String, Object>> getStudentsByClassCode(String code) {
+    String c = code == null ? "" : code.trim();
+    List<Long> classIds = studentClassRepo.findByGroup(c).stream()
+        .map(StudentClass::getId)
+        .collect(Collectors.toList());
+    List<Map<String, Object>> result = new ArrayList<>();
+    for (var s : studentRepo.findAll()) {
+      if (s.getClasses() == null || s.getClasses().getId() == null || !classIds.contains(s.getClasses().getId())) {
+        continue;
+      }
+      List<StudentAttendance> att = studentAttendanceRepo.findByStudentsIdAndClassCode(s.getId(), c);
+      long present = att.stream().filter(StudentAttendance::isPresent).count();
+      int pct = att.isEmpty() ? 0 : (int) Math.round(present * 100.0 / att.size());
+      result.add(Map.of(
+          "id", s.getId(),
+          "name", s.getUsername() == null ? s.getEmail() : s.getUsername(),
+          "major", s.getMajor() == null ? "" : s.getMajor(),
+          "att", pct));
+    }
+    return result;
+  }
+
 }

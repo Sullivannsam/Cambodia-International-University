@@ -41,6 +41,12 @@ public class StudentClass {
   @JoinColumn(name = "teacher_class")
   private Teacher teacher;
 
+  @Column(name = "section")
+  private Integer section = 1;
+
+  @Column(name = "capacity")
+  private Integer capacity = 30;
+
   @Column(name = "IsActive")
   private boolean active = true;
 }
