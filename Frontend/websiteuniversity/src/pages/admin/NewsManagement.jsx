@@ -455,7 +455,8 @@ export default function NewsManagement() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {confirm && createPortal(
@@ -474,7 +475,8 @@ export default function NewsManagement() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
