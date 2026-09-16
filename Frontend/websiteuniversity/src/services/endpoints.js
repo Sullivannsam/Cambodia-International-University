@@ -66,6 +66,14 @@ export const getDashboardStats = async () => {
     return parse(response);
 };
 
+// ---------- Admin: Students in a class with attendance ----------
+export const getAdminClassStudents = async (code) => {
+    const response = await fetch(`${BASE_URL}/api/admin/dashboard/classes/${encodeURIComponent(code)}/students`, {
+        headers: authHeaders(),
+    });
+    return parse(response);
+};
+
 // ---------- Student Attendance ----------
 export const getStudentAttendance = async () => {
     const response = await fetch(`${BASE_URL}/api/admin/dashboard/attendance/student`, {

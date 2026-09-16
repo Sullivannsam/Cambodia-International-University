@@ -13,7 +13,7 @@ import {
   getDashboardStats, getStudentAttendance, getTeacherAttendance,
   getIncomeData, getEarnings, getFeeGroups, getFeeGroupMembers, getAdminClasses, getAdminSchedule,
   getStudentAccounts, getTeacherAccounts, getAdminAccounts,
-  getEnrollments, getContact, getReports, getAdminNotifications
+  getEnrollments, getContact, getReports, getAdminNotifications, getAdminClassStudents
 } from "../../services/endpoints";
 import LogoutModal from "../../components/common/LogoutModal";
 import UserManagement from "./UserManagement";
@@ -124,6 +124,37 @@ function PersonCard({ person, kind }) {
             {person.dates.map((d) => <li key={d}>{d}</li>)}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+function AttCard({ student, cls }) {
+  const { t } = useLanguage();
+  const att = Number(student.att ?? 0);
+  const absent = Math.max(0, 100 - att);
+  const color = attColor(att);
+  const initials = (student.name || "?").split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase() || "?";
+  return (
+    <div className="att-card">
+      <div className="att-card-top">
+        <div className="att-avatar" style={{ background: color + "22", color }}>{initials}</div>
+        <div className="att-name">{student.name || t("—")}</div>
+        <span className="att-pres pill" style={{ color }}>{att}%</span>
+      </div>
+      <table className="att-meta">
+        <tbody>
+          <tr><td>{t("ID:")}</td><td>{student.id ?? "—"}</td></tr>
+          <tr><td>{t("Major:")}</td><td>{student.major || "—"}</td></tr>
+          <tr><td>{t("Class:")}</td><td>{cls?.title || cls?.code || "—"}</td></tr>
+        </tbody>
+      </table>
+      <div className="att-bar">
+        <div className="att-fill" style={{ width: `${att}%`, background: color }} />
+      </div>
+      <div className="att-bottom">
+        <span><span className="att-dot" style={{ background: color }} />{t("Present")} {att}%</span>
+        <span><span className="att-dot" style={{ background: "#CBD0DA" }} />{t("Absent")} {absent}%</span>
       </div>
     </div>
   );
@@ -442,6 +473,11 @@ export default function AdminDashboard() {
   const [studentAccQuery, setStudentAccQuery] = useState("");
   const [teacherAccQuery, setTeacherAccQuery] = useState("");
   const [adminAccQuery, setAdminAccQuery] = useState("");
+  const [attClass, setAttClass] = useState("all");
+  const [attRosterBase, setAttRosterBase] = useState([]);
+  const [attRosterByClass, setAttRosterByClass] = useState({});
+  const [attOpenClass, setAttOpenClass] = useState(null);
+  const [attLoading, setAttLoading] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -581,11 +617,40 @@ export default function AdminDashboard() {
     if (active === "notifications" && badges.notifications > 0) markSeen("notifications");
   }, [active, badges.notifications]);
 
-  const filteredStudents = students.filter((s) =>
-    (String(s.name ?? "") + String(s.id ?? "")).toLowerCase().includes(studentQuery.toLowerCase())
-  );
+  useEffect(() => {
+    if (active !== "student-att") return;
+    let cancelled = false;
+    setAttLoading(true);
+    const load = async () => {
+      try {
+        if (attClass === "all") {
+          const pairs = await Promise.all(
+            (adminClasses.length ? adminClasses : [{ code: "", title: "" }])
+              .map(async (c) => {
+                const data = c.code ? await getAdminClassStudents(c.code).catch(() => []) : [];
+                return { code: c.code, cls: c, students: Array.isArray(data) ? data : [] };
+              })
+          );
+          if (cancelled) return;
+          setAttRosterByClass(pairs.reduce((m, p) => { m[p.code] = p.students; return m; }, {}));
+        } else if (attClass) {
+          const data = await getAdminClassStudents(attClass);
+          if (cancelled) return;
+          setAttRosterBase(Array.isArray(data) ? data : []);
+        }
+      } finally {
+        if (!cancelled) { setAttLoading(false); }
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [active, attClass, adminClasses]);
+
   const filteredTeachers = teachers.filter((teacher) =>
     (String(teacher.name ?? "") + String(teacher.id ?? "")).toLowerCase().includes(teacherQuery.toLowerCase())
+  );
+  const filterAttRoster = attRosterBase.filter((s) =>
+    (String(s.name ?? "") + String(s.id ?? "")).toLowerCase().includes(studentQuery.toLowerCase())
   );
 
   const lastMonthA = earnings.length ? earnings[earnings.length - 1]?.a ?? 0 : 0;
@@ -845,6 +910,55 @@ export default function AdminDashboard() {
           grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
           gap: 20px;
         }
+        .att-class-picker { display: flex; align-items: center; gap: 8px; }
+        .att-class-picker label { font-size: 13px; font-weight: 600; color: #182644; }
+        .att-class-select {
+          border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 32px 8px 14px;
+          font-size: 13px; color: #1F2430; background: #fff; cursor: pointer; outline: none;
+          max-width: 260px; font-family: inherit;
+        }
+        .att-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+          gap: 18px;
+        }
+        .att-class-sections { display: flex; flex-direction: column; gap: 14px; }
+        .att-class-section { background: #FBFBFD; border: 1px solid #ECEEF4; border-radius: 16px; overflow: hidden; }
+        .att-class-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; width: 100%; background: none; border: none; cursor: pointer; font-family: inherit; text-align: left; }
+        .att-class-head:hover { background: #F4F5FA; }
+        .att-class-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+        .att-class-title { font-family: 'Poppins',sans-serif; font-weight: 700; color: #182644; font-size: 15px; white-space: nowrap; }
+        .att-class-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .att-chip { font-size: 12px; font-weight: 600; color: #3E5EDB; background: #E9EEFF; border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+        .att-class-side { display: flex; align-items: center; gap: 12px; }
+        .att-class-count { font-size: 13px; font-weight: 700; color: #6B7280; }
+        .att-chevron { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; background: #3E5EDB; color: #fff; font-size: 16px; line-height: 1; transition: transform .15s ease; }
+        .att-chevron.open { transform: rotate(180deg); }
+        .att-class-students { border-top: 1px solid #ECEEF4; padding: 18px; }
+
+        .att-class-students .att-grid { margin-top: 0; }
+        .att-card {
+          background: #fff; border: 1px solid #ECEEF4; border-radius: 16px;
+          padding: 18px; box-shadow: 0 4px 16px rgba(24,38,68,0.06);
+          transition: transform .15s ease, box-shadow .15s ease;
+        }
+        .att-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(24,38,68,0.10); }
+        .att-card-top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+        .att-avatar {
+          width: 42px; height: 42px; border-radius: 12px; font-weight: 800; font-size: 15px;
+          display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+        }
+        .att-name { flex: 1; font-weight: 700; color: #182644; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .att-pres { font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; }
+        .att-pres { background: rgba(46,158,108,0.12); }
+        .att-meta { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+        .att-meta td { padding: 5px 0; font-size: 12.5px; }
+        .att-meta td:first-child { color: #8A93A6; width: 90px; }
+        .att-meta td:last-child { color: #1F2430; font-weight: 600; }
+        .att-bar { height: 8px; border-radius: 999px; background: #EEF0F5; overflow: hidden; margin-bottom: 12px; }
+        .att-fill { height: 100%; border-radius: 999px; transition: width .3s ease; }
+        .att-bottom { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: #6B7280; font-weight: 600; }
+        .att-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
         .person-card {
           background: #fff; border-radius: 14px; overflow: hidden;
           box-shadow: 0 4px 16px rgba(24,38,68,0.07);
@@ -1172,6 +1286,15 @@ export default function AdminDashboard() {
             <>
               <div className="content-row">
                 <div className="date-label">{today}</div>
+                <div className="att-class-picker">
+                  <label>{t("Class:")}</label>
+                  <select value={attClass} onChange={(e) => setAttClass(e.target.value)} className="att-class-select">
+                    <option value="all">{t("All classes")}</option>
+                    {adminClasses.map((c) => (
+                      <option key={c.id ?? c.code} value={c.code}>{c.code ? `${c.code} — ` : ""}{c.title}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="search-box">
                   <Search size={15} />
                   <input
@@ -1181,12 +1304,63 @@ export default function AdminDashboard() {
                   />
                 </div>
               </div>
-              <div className="person-grid">
-                {filteredStudents.length > 0
-                  ? filteredStudents.map((s) => <PersonCard key={s.id + s.name} person={s} kind="student" />)
-                  : <div className="date-label">{t("No attendance records found.")}</div>
-                }
-              </div>
+              {attLoading ? (
+                <div className="date-label">{t("Loading attendance...")}</div>
+              ) : attClass === "all" ? (
+                adminClasses.length > 0 ? (
+                  <div className="att-class-sections">
+                    {adminClasses.map((c) => {
+                      const roster = (attRosterByClass[c.code] || []).filter((s) =>
+                        (String(s.name ?? "") + String(s.id ?? "")).toLowerCase().includes(studentQuery.toLowerCase())
+                      );
+                      const open = attOpenClass === (c.code || c.id);
+                      const clsTitle = c.title || "";
+                      const major = c.major || (clsTitle.match(/^(.*?)\s+\d+\s*$/i) || [])[1] || clsTitle || "—";
+                      const year = c.year || (clsTitle.match(/(?:Year\s*)?(\d+)\s*$/i) || [])[1] || "—";
+                      const semRaw = c.semester || c.schedule || "";
+                      const semMatch = semRaw.match(/(\d+)/);
+                      const semester = semMatch ? semMatch[1] : semRaw || "—";
+                      return (
+                        <div className="att-class-section" key={c.id ?? c.code}>
+                          <button className="att-class-head" onClick={() => setAttOpenClass(open ? null : (c.code || c.id))}>
+                            <span className="att-class-row">
+                              <span className="att-class-title">{c.code ? `${c.code} — ` : ""}{major}</span>
+                              <span className="att-class-meta">
+                                <span className="att-chip">{t("Major:")} {major}</span>
+                                <span className="att-chip">{t("Semester:")} {semester}</span>
+                                <span className="att-chip">{t("Year:")} {year}</span>
+                              </span>
+                            </span>
+                            <span className="att-class-side">
+                              <span className="att-class-count">{roster.length} {t("student(s)")}</span>
+                              <span className={"att-chevron" + (open ? " open" : "")}>{open ? "−" : "+"}</span>
+                            </span>
+                          </button>
+                          {open && (
+                            <div className="att-class-students">
+                              {roster.length > 0 ? (
+                                <div className="att-grid">
+                                  {roster.map((s) => <AttCard key={s.id} student={s} cls={c} />)}
+                                </div>
+                              ) : (
+                                <div className="date-label">{t("No students in this class yet.")}</div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="date-label">{t("No classes created yet.")}</div>
+                )
+              ) : filterAttRoster.length > 0 ? (
+                <div className="att-grid">
+                  {filterAttRoster.map((s) => <AttCard key={s.id} student={s} cls={adminClasses.find((c) => c.code === attClass)} />)}
+                </div>
+              ) : (
+                <div className="date-label">{t("No students in this class yet.")}</div>
+              )}
             </>
           )}
 

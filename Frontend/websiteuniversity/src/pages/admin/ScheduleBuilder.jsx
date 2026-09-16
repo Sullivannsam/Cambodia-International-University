@@ -12,6 +12,49 @@ const SEMESTERS = ["Semester 1", "Semester 2"];
 const DEGREES = ["Bachelor", "Associate", "Diploma", "Master"];
 const TIME_SLOTS = ["08:00-09:30", "09:40-11:10", "11:20-12:50", "14:00-15:30", "15:40-17:10", "17:20-18:50"];
 const ROOM_SUGGESTIONS = ["Ak-101", "Ak-102", "Ak-201", "Lab-1001", "Lab-1002"];
+const SHIFTS = ["Morning", "Afternoon", "Evening"];
+const DEFAULT_CAPACITY = 30;
+
+// Class code = <FIELD><DEGREE><SECTION>, e.g. Information Technology + Bachelor
+// + section 1 => "ITB1". The field/degree letter identifies the program and the
+// trailing number is the section that auto-increments when a class is full.
+const FIELD_CODES = {
+  "Information Technology": "IT",
+  "Software Development": "SD",
+  "Software Engineering": "SE",
+  "Cyber Security": "CS",
+  "Cyber Engineer": "CE",
+  "Network Engineering": "NE",
+  "Data Analytics": "DA",
+  "Data Science": "DS",
+  "Artificial Intelligence": "AI",
+  Marketing: "MKT",
+  Finance: "FIN",
+  Accounting: "ACC",
+  "Business Management": "BM",
+  "Civil Engineering": "CIE",
+  "Mechanical Engineering": "ME",
+  "Electrical Engineering": "EE",
+  Electrical: "ELC",
+};
+const DEGREE_LETTERS = { Bachelor: "B", Associate: "A", Diploma: "D", Master: "M" };
+
+const fieldCode = (field) => {
+  if (!field) return "CL";
+  if (FIELD_CODES[field]) return FIELD_CODES[field];
+  return field.split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 3) || "CL";
+};
+const degreeLetter = (degree) => DEGREE_LETTERS[degree] || (degree ? degree[0].toUpperCase() : "X");
+const codePrefix = (field, degree) => `${fieldCode(field)}${degreeLetter(degree)}`;
+const classCodeFor = (field, degree, section) => `${codePrefix(field, degree)}${Number(section) > 0 ? Number(section) : 1}`;
+const parseSection = (code, field, degree) => {
+  const prefix = codePrefix(field, degree);
+  if (code && String(code).toUpperCase().startsWith(prefix)) {
+    const n = parseInt(String(code).slice(prefix.length), 10);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return 1;
+};
 
 const MAJORS = [
   { code: "CS", label: "Computer Science" },
@@ -141,6 +184,10 @@ const emptyEntry = (major, field, level, semester, degree = "Bachelor") => ({
   room: "",
   teacher: "",
   joinCode: "",
+  section: 1,
+  capacity: DEFAULT_CAPACITY,
+  enrolled: 0,
+  shift: SHIFTS[0],
 });
 
 const suggestedDay = (index) => DAYS[index % 5];
@@ -266,22 +313,31 @@ export default function ScheduleBuilder() {
       const arr = Array.isArray(data) ? data : Array.isArray(data.schedule) ? data.schedule : [];
       const teacherList = Array.isArray(teacherData) ? teacherData : [];
       setTeachers(teacherList);
-      const normalized = arr.map((e, i) => ({
-        id: e.id ?? i,
-        major: e.major || "CS",
-        field: e.field || "Information Technology",
-        degree: e.degree || "Bachelor",
-        level: e.level || "Year 1",
-        semester: e.semester || "Semester 1",
-        subject: e.subject || e.course || "",
-        course: e.course || e.subject || "",
-        startDay: e.startDay || "Mon",
-        endDay: e.endDay || "Mon",
-        time: e.time || TIME_SLOTS[0],
-        room: e.room || "",
-        teacher: e.teacher || e.instructor || "",
-        joinCode: e.joinCode || "",
-      }));
+      const normalized = arr.map((e, i) => {
+        const field = e.field || "Information Technology";
+        const degree = e.degree || "Bachelor";
+        const joinCode = e.joinCode || "";
+        return {
+          id: e.id ?? i,
+          major: e.major || "CS",
+          field,
+          degree,
+          level: e.level || "Year 1",
+          semester: e.semester || "Semester 1",
+          subject: e.subject || e.course || "",
+          course: e.course || e.subject || "",
+          startDay: e.startDay || "Mon",
+          endDay: e.endDay || "Mon",
+          time: e.time || TIME_SLOTS[0],
+          room: e.room || "",
+          teacher: e.teacher || e.instructor || "",
+          joinCode,
+          section: Number(e.section) > 0 ? Number(e.section) : parseSection(joinCode, field, degree),
+          capacity: Number(e.capacity) > 0 ? Number(e.capacity) : DEFAULT_CAPACITY,
+          enrolled: Number(e.enrolled ?? e.students ?? e.studentCount) || 0,
+          shift: e.shift || SHIFTS[0],
+        };
+      });
       setEntries(normalized);
     } catch {
       setEntries([]);
@@ -334,6 +390,17 @@ export default function ScheduleBuilder() {
 
   const update = (id, prop, value) => {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, [prop]: value } : e)));
+  };
+
+  // Class-level fields (shift, capacity, section) are shared by every subject row
+  // in the same block, so update the whole block at once.
+  const updateBlock = (level, semester, prop, value) => {
+    setEntries((prev) => prev.map((e) => (
+      e.major === major && e.field === field && e.degree === degree
+      && e.level === level && e.semester === semester
+        ? { ...e, [prop]: value }
+        : e
+    )));
   };
 
   const addRow = (level, semester) => {
@@ -428,6 +495,11 @@ export default function ScheduleBuilder() {
               time: TIME_SLOTS[i % TIME_SLOTS.length] || TIME_SLOTS[0],
               room: "",
               teacher: teacherSame?.teacher || "",
+              joinCode: teacherSame?.joinCode || "",
+              section: teacherSame?.section || 1,
+              capacity: teacherSame?.capacity || DEFAULT_CAPACITY,
+              enrolled: 0,
+              shift: teacherSame?.shift || SHIFTS[0],
             });
           });
         });
@@ -453,6 +525,9 @@ export default function ScheduleBuilder() {
       room: e.room || "",
       teacher: e.teacher,
       joinCode: e.joinCode || "",
+      section: e.section,
+      capacity: e.capacity,
+      shift: e.shift,
       instructor: teachers.find((tt) => tt.email === e.teacher)?.username || e.teacher,
     }));
 
@@ -606,6 +681,18 @@ export default function ScheduleBuilder() {
         .sb-join { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #E9EBF3; border-radius: 9px; padding: 6px 12px; background: #fff; }
         .sb-join-label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .5px; color: #3E5EDB; text-transform: uppercase; }
         .sb-join .sb-code-hint { color: #9AA3B2; font-size: 12px; font-style: italic; }
+        .sb-classbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 10px 16px; background: #FBFCFF; border-bottom: 1px solid #EDEFF6; }
+        .sb-classbar-item { display: inline-flex; align-items: center; gap: 8px; }
+        .sb-classbar-label { font-size: 11px; font-weight: 700; letter-spacing: .4px; color: #6B7280; text-transform: uppercase; }
+        .sb-classcode-chip { background: #EEF1FB; border: 1px solid #C9D4F7; color: #2E4FC4; border-radius: 7px; padding: 4px 10px; font-size: 12.5px; font-weight: 800; font-family: 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .5px; }
+        .sb-sec-step { width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid #C9D4F7; background: #fff; color: #2E4FC4; font-size: 14px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+        .sb-sec-step:hover { background: #EEF1FB; }
+        .sb-sec-step:disabled { opacity: .4; cursor: not-allowed; }
+        .sb-capacity-input { width: 76px; min-width: 0; text-align: center; }
+        .sb-enroll-chip { margin-left: auto; background: #E3F0E7; color: #1E7A4E; border: 1px solid #BCE5CF; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; }
+        .sb-enroll-chip.full { background: #FBE3E0; color: #D2483C; border-color: #E8B7B1; }
+        .sb-classbar-hint { flex: 1 1 100%; font-size: 12px; color: #9AA3B2; }
+        .sb-classbar-hint b { color: #2E4FC4; }
 .sb-dropdown { position: relative; }
         .sb-menu { position: absolute; top: calc(100% + 8px); right: 0; background: #fff; border: 1px solid #E9EBF3; border-radius: 12px; box-shadow: 0 12px 32px rgba(24,38,68,0.18); padding: 8px; width: 280px; z-index: 20; animation: sbPop .16s ease; }
         .sb-menu-label { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #9AA3B2; padding: 6px 10px 4px; }
@@ -718,6 +805,11 @@ export default function ScheduleBuilder() {
           {YEARS.map((year, yi) => (
             SEMESTERS.map((sem, si) => {
               const rows = visibleFor(year, sem);
+              const sample = rows[0];
+              const clsCode = sample ? classCodeFor(sample.field, sample.degree, sample.section) : "";
+              const capacity = sample ? sample.capacity : DEFAULT_CAPACITY;
+              const enrolled = sample ? sample.enrolled : 0;
+              const full = capacity > 0 && enrolled >= capacity;
               return (
                 <div className="sb-block" id={`sb-block-${year}-${sem}`} key={`${year}-${sem}`}>
                   <div className="sb-block-head">
@@ -755,6 +847,39 @@ export default function ScheduleBuilder() {
                       <button className="sb-block-add" onClick={() => addRow(year, sem)}><Plus size={14} /> {t("Add Subject")}</button>
                     </span>
                   </div>
+                  {rows.length ? (
+                    <div className="sb-classbar">
+                      <span className="sb-classbar-item">
+                        <span className="sb-classbar-label">{t("Class code")}</span>
+                        <button type="button" className="sb-sec-step"
+                          onClick={() => updateBlock(year, sem, "section", Math.max(1, sample.section - 1))}
+                          disabled={sample.section <= 1} title={t("Previous section")}>−</button>
+                        <span className="sb-classcode-chip" title={t("Auto-assigned from field, degree and section")}>
+                          {clsCode}
+                        </span>
+                        <button type="button" className="sb-sec-step"
+                          onClick={() => updateBlock(year, sem, "section", sample.section + 1)}
+                          title={t("Next section")}><Plus size={13} /></button>
+                      </span>
+                      <span className="sb-classbar-item">
+                        <span className="sb-classbar-label">{t("Shift")}</span>
+                        <StyledSelect value={sample.shift} openWidth="120px"
+                          onChange={(v) => updateBlock(year, sem, "shift", v)}
+                          options={SHIFTS.map((s) => ({ value: s, label: t(s) }))} />
+                      </span>
+                      <span className="sb-classbar-item">
+                        <span className="sb-classbar-label">{t("Capacity")}</span>
+                        <input className="sb-input sb-capacity-input" type="number" min="1" value={capacity}
+                          onChange={(ev) => updateBlock(year, sem, "capacity", Math.max(1, Number(ev.target.value) || 0))} />
+                      </span>
+                      <span className={"sb-enroll-chip" + (full ? " full" : "")}>
+                        {enrolled} / {capacity} {t("enrolled")}{full ? ` · ${t("Full")}` : ""}
+                      </span>
+                      <span className="sb-classbar-hint">
+                        {t("When full, the next enrollment opens")} <b>{classCodeFor(sample.field, sample.degree, sample.section + 1)}</b>.
+                      </span>
+                    </div>
+                  ) : null}
                   {rows.length ? (
                       <div className="sb-table-wrap">
                       <table className="sb-table">

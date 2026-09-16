@@ -22,7 +22,7 @@ export default function EnrollmentManagement({ onPendingChange }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("PENDING");
   const [selected, setSelected] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectComment, setRejectComment] = useState("");
@@ -135,6 +135,25 @@ export default function EnrollmentManagement({ onPendingChange }) {
     }
   };
 
+  const batchMoveAllRejectedToDraft = async () => {
+    setError("");
+    setNotice("");
+    const rejected = list.filter(e => e.status === "REJECTED");
+    if (!rejected.length) return;
+    try {
+      await Promise.all(rejected.map(e => updateEnrollmentStatus(e.id, "DRAFT").then(r => {
+        if (r && r.error) throw new Error(r.message || "Error");
+      })));
+      const ids = new Set(rejected.map(e => e.id));
+      const next = list.map(e => ids.has(e.id) ? { ...e, status: "DRAFT" } : e);
+      setList(next);
+      onPendingChange?.(next.filter(e => e.status === "PENDING").length);
+      setNotice(`${t("Batch")} ${t("moved to draft")} ${rejected.length} ${t("rejected enrollment(s).")}`);
+    } catch (err) {
+      setError(err?.message || t("Could not update this application."));
+    }
+  };
+
   const openDetail = async (row) => {
     setSelected(row);
     try {
@@ -159,12 +178,13 @@ export default function EnrollmentManagement({ onPendingChange }) {
     return { bg: m.bg, color: m.color, label: t(m.labelKey) };
   };
 
+  const fmt = (n) => n >= 1000000 ? (n / 1000000).toFixed(n % 1000000 ? 1 : 0).replace(/\.0$/, "") + "M" : n >= 1000 ? (n / 1000).toFixed(n % 1000 ? 1 : 0).replace(/\.0$/, "") + "K" : String(n);
   const countBy = (s) => list.filter(e => e.status === s).length;
 
   const pendingCount = list.filter(e => e.status === "PENDING").length;
 
   const draftQueryL = draftQuery.trim().toLowerCase();
-  const draftItems = list.filter(e => e.status === "DRAFT" && (!draftQueryL || [e.name, e.studentId, e.major, e.field, e.course, e.courseCode, e.degree]
+  const draftItems = list.filter(e => (e.status === "DRAFT" || e.status === "REJECTED") && (!draftQueryL || [e.name, e.studentId, e.major, e.field, e.course, e.courseCode, e.degree]
     .filter(Boolean)
     .some(v => String(v).toLowerCase().includes(draftQueryL))));
 
@@ -191,12 +211,14 @@ export default function EnrollmentManagement({ onPendingChange }) {
         }
         .em-batch-danger { background: #FBE3E0; color: #D2483C; }
         .em-btn { display: inline-flex; align-items: center; gap: 6px; border: none; cursor: pointer; border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700; }
+        .em-btn-reject { background: #FBE3E0; color: #D2483C; }
+        .em-btn-approve { background: #E3F0E7; color: #1E7A4E; }
         .em-btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .em-actions { display: flex; gap: 8px; }
         .em-banner { background: #E3F0E7; border: 1px solid #2E9E6C; color: #1E7A4E; border-radius: 10px; padding: 12px 16px; font-size: 13px; margin-bottom: 16px; font-weight: 600; }
         .em-error { background: #FBE3E0; border: 1px solid #E0665A; color: #D2483C; border-radius: 10px; padding: 12px 16px; font-size: 13px; margin-bottom: 16px; }
         .em-empty { text-align: center; padding: 40px; color: #9CA3AF; font-size: 13.5px; background: #fff; border-radius: 14px; }
-        .em-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.2); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 1000; overflow: hidden; touch-action: none; overscroll-behavior: contain; animation: emFade .25s ease; }
+        .em-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.2); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 10000; overflow: hidden; touch-action: none; overscroll-behavior: contain; animation: emFade .25s ease; }
         .em-modal { background: #fff; border-radius: 18px; max-width: 620px; width: 100%; max-height: 88vh; overflow: auto; box-shadow: 0 25px 70px rgba(15,23,42,0.4); animation: emPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
         .em-modal-head { position: relative; padding: 26px 24px 24px; background: linear-gradient(135deg,#3E5EDB,#6C8CFF); color: #fff; display: flex; align-items: center; gap: 14px; }
         .em-avatar { width: 54px; height: 54px; border-radius: 15px; background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.35); display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 800; color: #fff; letter-spacing: 0.5px; flex-shrink: 0; }
@@ -234,27 +256,30 @@ export default function EnrollmentManagement({ onPendingChange }) {
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <div className="em-search"><Search size={15} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("Search by name, ID, major...")} /></div>
           <button className="em-batch em-batch-draft" onClick={() => setDraftOpen(true)}>
-            <PenLine size={14} /> {t("Draft")} ({countBy("DRAFT")})
+            <PenLine size={14} /> {t("Draft")} ({fmt(countBy("DRAFT"))})
           </button>
           {pendingCount > 0 && (
             <>
-              <button className="em-batch" onClick={batchMoveToDraft}><CheckCircle2 size={14} /> {t("Approve all")} ({pendingCount})</button>
-              <button className="em-batch em-batch-danger" onClick={() => setRejectTarget({ batch: true, items: list.filter(e => e.status === "PENDING"), to: "DRAFT" })}><XCircle size={14} /> {t("Reject all")} ({pendingCount})</button>
+              <button className="em-batch" onClick={batchMoveToDraft}><CheckCircle2 size={14} /> {t("Approve all")} ({fmt(pendingCount)})</button>
+              <button className="em-batch em-batch-danger" onClick={() => setRejectTarget({ batch: true, items: list.filter(e => e.status === "PENDING"), to: "REJECTED" })}><XCircle size={14} /> {t("Reject all")} ({fmt(pendingCount)})</button>
             </>
+          )}
+          {countBy("REJECTED") > 0 && (
+            <button className="em-batch em-batch-draft" onClick={batchMoveAllRejectedToDraft}><PenLine size={14} /> {t("Draft all")} ({fmt(countBy("REJECTED"))})</button>
           )}
         </div>
       </div>
 
       <div className="em-stats">
         {[
-          { key: "ALL", value: list.length, label: t("Total") },
           { key: "PENDING", value: pendingCount, label: t("Pending"), color: "#D69A1E" },
           { key: "DRAFT", value: countBy("DRAFT"), label: t("Draft"), color: "#64748B" },
           { key: "APPROVED", value: countBy("APPROVED"), label: t("Approved"), color: "#1E7A4E" },
           { key: "REJECTED", value: countBy("REJECTED"), label: t("Rejected"), color: "#D2483C" },
+          { key: "ALL", value: list.length, label: t("Total") },
         ].map(s => (
           <button key={s.key} className={"em-stat" + (statusFilter === s.key ? " em-stat-active" : "")} onClick={() => setStatusFilter(s.key)}>
-            <div className="em-stat-value" style={s.color ? { color: s.color } : undefined}>{s.value}</div>
+            <div className="em-stat-value" style={s.color ? { color: s.color } : undefined}>{fmt(s.value)}</div>
             <div className="em-stat-label">{s.label}</div>
           </button>
         ))}
@@ -283,12 +308,20 @@ export default function EnrollmentManagement({ onPendingChange }) {
                   <td><span className="em-badge" style={{ background: b.bg, color: b.color }}>{b.label}</span></td>
                   <td>
                     <div className="em-actions" onClick={(ev) => ev.stopPropagation()}>
-                      <button className="em-btn" style={{ background: "#E3F0E7", color: "#1E7A4E" }} disabled={e.status === "APPROVED" || e.status === "DRAFT"} onClick={() => runAction(e, "DRAFT")}>
-                        <CheckCircle2 size={13} /> {t("Approve")}
-                      </button>
-                      <button className="em-btn" style={{ background: "#FBE3E0", color: "#D2483C" }} disabled={e.status === "REJECTED" || e.status === "DRAFT"} onClick={() => requestReject(e, "DRAFT")}>
-                        <XCircle size={13} /> {t("Reject")}
-                      </button>
+                      {e.status === "REJECTED" ? (
+                        <button className="em-btn" style={{ background: "#E3EFF7", color: "#2B5B8C" }} onClick={() => runAction(e, "DRAFT")}>
+                          <PenLine size={13} /> {t("Draft")}
+                        </button>
+                      ) : (
+                        <>
+                          <button className="em-btn" style={{ background: "#E3F0E7", color: "#1E7A4E" }} disabled={e.status === "APPROVED" || e.status === "DRAFT"} onClick={() => runAction(e, "DRAFT")}>
+                            <CheckCircle2 size={13} /> {t("Approve")}
+                          </button>
+                          <button className="em-btn" style={{ background: "#FBE3E0", color: "#D2483C" }} disabled={e.status === "REJECTED" || e.status === "DRAFT"} onClick={() => requestReject(e, "REJECTED")}>
+                            <XCircle size={13} /> {t("Reject")}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -440,7 +473,7 @@ const program = [
             <div className="em-draft-head">
               <div className="em-draft-title">
                 <PenLine size={18} style={{ color: "#64748B" }} />
-                {t("Draft Applications")} ({draftItems.length})
+                {t("Draft Applications")} ({fmt(draftItems.length)})
               </div>
               <button className="em-draft-close" onClick={() => setDraftOpen(false)} aria-label={t("Close")}>×</button>
             </div>
@@ -451,17 +484,20 @@ const program = [
             <div className="em-draft-list">
               {draftItems.length ? draftItems.map(e => (
                   <div key={e.id} className="em-draft-row">
-                    <div className="em-draft-info">
+                    <div className="em-draft-info" onClick={() => openDetail(e)} style={{ cursor: "pointer" }}>
                       <div className="em-draft-name">{e.name}</div>
                       <div className="em-draft-sub">{majorLabel(e)} · {e.courseCode || e.degree || "—"}</div>
                     </div>
-                    <div className="em-actions">
-                      <button className="em-btn" style={{ background: "#E3F0E7", color: "#1E7A4E" }} onClick={() => runAction(e, "APPROVED")}>
-                        <CheckCircle2 size={13} /> {t("Approve")}
-                      </button>
-                      <button className="em-btn" style={{ background: "#FBE3E0", color: "#D2483C" }} onClick={() => requestReject(e, "REJECTED")}>
-                        <XCircle size={13} /> {t("Reject")}
-                      </button>
+                    <div className="em-draft-actions">
+                      {e.status === "REJECTED" ? (
+                        <button className="em-btn em-btn-reject" style={{ background: "#FBE3E0", color: "#D2483C", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => openDetail(e)}>
+                          <XCircle size={13} /> {t("Reject")}
+                        </button>
+                      ) : (
+                        <button className="em-btn em-btn-approve" style={{ background: "#E3F0E7", color: "#1E7A4E", display: "inline-flex", alignItems: "center", gap: 6 }} disabled={e.status === "APPROVED" || e.status === "DRAFT"} onClick={() => runAction(e, "DRAFT")}>
+                          <CheckCircle2 size={13} /> {t("Approve")}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )) : (
@@ -490,7 +526,7 @@ const program = [
         .em-stat:hover { border-color: #C7CDD9; }
         .em-stat-active { border-color: #3E5EDB !important; box-shadow: 0 0 0 2px rgba(62,94,219,0.18); }
         .em-draft-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,0.2); display: flex; align-items: center; justify-content: center; padding: 20px; overflow: hidden; touch-action: none; overscroll-behavior: contain; animation: emFade .25s ease; }
-        .em-draft-modal { background: #fff; border-radius: 18px; width: min(92vw, 560px); max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 70px rgba(15,23,42,0.4); animation: emPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .em-draft-modal { background: #fff; border-radius: 18px; width: min(92vw, 560px); height: min(88vh, 600px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 70px rgba(15,23,42,0.4); animation: emPop .3s cubic-bezier(0.4, 0, 0.2, 1); }
         .em-draft-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 20px 22px 16px; border-bottom: 1px solid #F0EEE9; }
         .em-draft-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #182644; }
         .em-draft-close { border: none; background: #F6F4EF; color: #6B7280; width: 30px; height: 30px; border-radius: 8px; font-size: 16px; line-height: 1; cursor: pointer; }
