@@ -116,10 +116,15 @@ public class StudentPortalService {
       Map<String, Object> m = new java.util.HashMap<>();
       m.put("id", g.getId());
       m.put("code", code);
-      m.put("day", s.isPresent() ? nz(s.get().getStartDay()).isBlank() ? nz(s.get().getDay()) : nz(s.get().getStartDay()) : "");
-      m.put("subject", s.isPresent() ? nz(s.get().getSubject()).isBlank() ? nz(s.get().getCourse()) : nz(s.get().getSubject()) : nz(g.getCourseName()));
+      m.put("day",
+          s.isPresent() ? nz(s.get().getStartDay()).isBlank() ? nz(s.get().getDay()) : nz(s.get().getStartDay()) : "");
+      m.put("subject",
+          s.isPresent() ? nz(s.get().getSubject()).isBlank() ? nz(s.get().getCourse()) : nz(s.get().getSubject())
+              : nz(g.getCourseName()));
       m.put("time", s.isPresent() ? nz(s.get().getTime()) : "");
-      m.put("teacher", s.isPresent() ? nz(s.get().getTeacher()).isBlank() ? nz(s.get().getInstructor()) : nz(s.get().getTeacher()) : nz(g.getTeacherEmail()));
+      m.put("teacher",
+          s.isPresent() ? nz(s.get().getTeacher()).isBlank() ? nz(s.get().getInstructor()) : nz(s.get().getTeacher())
+              : nz(g.getTeacherEmail()));
       m.put("score", g.getScore() > 0 ? g.getScore() : g.getMark());
       m.put("grade", nz(g.getLetter()).isEmpty() ? nz(g.getGrade()) : nz(g.getLetter()));
       m.put("createdAt", g.getCreatedAt());
@@ -392,9 +397,7 @@ public class StudentPortalService {
   }
 
   private void enrollIn(List<Schedule> rows, StudentAccount student) {
-    List<String> already = studentEnrollmentRepository.findByStudent_Email(student.getEmail()).stream()
-        .map(StudentEnrollment::getCourseCode)
-        .collect(Collectors.toList());
+    List<String> already = enrollCodes(student);
     for (Schedule s : rows) {
       String courseCode = nz(s.getCourse());
       if (courseCode.isBlank() || already.contains(courseCode))
@@ -498,7 +501,8 @@ public class StudentPortalService {
   private String joinCodeFor(StudentAccount student) {
     if (student.getClasses() != null && !nz(student.getClasses().getGroup()).isBlank())
       return student.getClasses().getGroup();
-    Schedule row = scheduleFor(student.getMajor(), student.getDegree(), student.getField(), student.getYear(), student.getSemester());
+    Schedule row = scheduleFor(student.getMajor(), student.getDegree(), student.getField(), student.getYear(),
+        student.getSemester());
     if (row == null || nz(row.getJoinCode()).isBlank())
       return null;
     return row.getJoinCode();
@@ -521,8 +525,8 @@ public class StudentPortalService {
     String field = nz(student.getField());
     String name = !degree.isBlank() && !field.isBlank() ? degree + " " + field
         : !field.isBlank() ? field
-        : !degree.isBlank() ? degree
-        : nz(student.getMajor());
+            : !degree.isBlank() ? degree
+                : nz(student.getMajor());
     return name + " Year " + student.getYear() + " Semester " + student.getSemester();
   }
 }

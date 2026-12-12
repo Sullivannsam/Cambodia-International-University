@@ -7,11 +7,12 @@ import {
   LayoutGrid, TrendingUp, ClipboardCheck, UserCheck, Users,
   BookOpen, CalendarDays, FileBarChart, UserCircle2, LogOut,
   Search, ChevronRight, Loader2, UserCog, FileClock, Newspaper,
-  ChevronsLeft, ChevronsRight, UserPlus, Inbox, Megaphone, FileDown, IdCard
+  ChevronsLeft, ChevronsRight, UserPlus, Inbox, Megaphone, FileDown, IdCard,
+  Eye, EyeOff
 } from "lucide-react";
 import {
   getDashboardStats, getStudentAttendance, getTeacherAttendance,
-  getIncomeData, getEarnings, getFeeGroups, getFeeGroupMembers, getAdminClasses, getAdminSchedule,
+  getIncomeData, getEarnings, getAdminClasses, getAdminSchedule,
   getStudentAccounts, getTeacherAccounts, getAdminAccounts,
   getEnrollments, getContact, getReports, getAdminNotifications, getAdminClassStudents
 } from "../../services/endpoints";
@@ -353,36 +354,6 @@ function GroupedClassCard({ title, items, allStudents }) {
   );
 }
 
-function GroupSection({ title, members }) {
-  const { t } = useLanguage();
-  return (
-    <div className="group-section">
-      <div className="group-title">{title}</div>
-      <div className="group-grid">
-        {members?.length > 0 ? members.map((m, i) => (
-          <div className="group-row" key={i}>
-            <div className="group-avatar"><UserCircle2 size={22} strokeWidth={1.4} /></div>
-            <div className="group-info">
-              <div><span className="label">{t("ID:")}</span> {m.id || `000${i + 1}`}</div>
-              <div><span className="label">{t("Username:")}</span> {m.name}</div>
-              <div><span className="label">{t("Major:")}</span> {m.major || "IT"}</div>
-              <div><span className="label">{t("Year:")}</span> {m.year || "2"}</div>
-            </div>
-            <div className="group-actions">
-              <button className="btn-update">{t("Update")}</button>
-              <button className="btn-delete">{t("Delete")}</button>
-            </div>
-          </div>
-        )) : (
-          <div className="group-row">
-            <div className="group-info">{t("No members in this group")}</div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function AccountTable({ title, accounts, query }) {
   const { t } = useLanguage();
   const rows = Array.isArray(accounts) ? accounts : [];
@@ -477,6 +448,7 @@ export default function AdminDashboard() {
   const [attRosterBase, setAttRosterBase] = useState([]);
   const [attRosterByClass, setAttRosterByClass] = useState({});
   const [attOpenClass, setAttOpenClass] = useState(null);
+  const [attCodeVisible, setAttCodeVisible] = useState({});
   const [attLoading, setAttLoading] = useState(false);
 
   const [loading, setLoading] = useState(true);
@@ -486,10 +458,8 @@ export default function AdminDashboard() {
   const [teachers, setTeachers] = useState([]);
   const [incomePie, setIncomePie] = useState([]);
   const [earnings, setEarnings] = useState([]);
-  const [feeGroups, setFeeGroups] = useState([]);
   const [adminClasses, setAdminClasses] = useState([]);
   const [adminSchedule, setAdminSchedule] = useState([]);
-  const [feeGroupMembers, setFeeGroupMembers] = useState({});
   const [studentAccounts, setStudentAccounts] = useState([]);
   const [teacherAccounts, setTeacherAccounts] = useState([]);
   const [adminAccounts, setAdminAccounts] = useState([]);
@@ -531,14 +501,13 @@ export default function AdminDashboard() {
       setLoading(true);
       setError("");
       try {
-        const [statsRes, studentsRes, teachersRes, incomeRes, earningsRes, groupsRes, classesRes, scheduleRes] =
+        const [statsRes, studentsRes, teachersRes, incomeRes, earningsRes, classesRes, scheduleRes] =
           await Promise.all([
             getDashboardStats().catch(() => ({ stats: [] })),
             getStudentAttendance().catch(() => []) ,
             getTeacherAttendance().catch(() => []) ,
             getIncomeData().catch(() => ({ TotalIncome: 0 })),
             getEarnings().catch(() => []),
-            getFeeGroups().catch(() => []),
             getAdminClasses().catch(() => []),
             getAdminSchedule().catch(() => []),
           ]);
@@ -552,17 +521,8 @@ export default function AdminDashboard() {
         const monthly = Array.isArray(earningsRes) ? earningsRes : [];
         setEarnings(monthly);
 
-        const groups = Array.isArray(groupsRes) ? groupsRes : [];
-        setFeeGroups(groups);
         setAdminClasses(Array.isArray(classesRes) ? classesRes : []);
         setAdminSchedule(Array.isArray(scheduleRes) ? scheduleRes : []);
-
-        const memberMap = {};
-        for (const g of groups) {
-          const res = await getFeeGroupMembers(g).catch(() => []);
-          memberMap[g] = Array.isArray(res) ? res : [];
-        }
-        setFeeGroupMembers(memberMap);
 
         const [stuAcc, teaAcc, admAcc] = await Promise.all([
           getStudentAccounts().catch(() => []),
@@ -927,7 +887,12 @@ export default function AdminDashboard() {
         .att-class-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; width: 100%; background: none; border: none; cursor: pointer; font-family: inherit; text-align: left; }
         .att-class-head:hover { background: #F4F5FA; }
         .att-class-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
-        .att-class-title { font-family: 'Poppins',sans-serif; font-weight: 700; color: #182644; font-size: 15px; white-space: nowrap; }
+        .att-class-title { font-family: 'Poppins',sans-serif; font-weight: 700; color: #182644; font-size: 15px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .att-code-wrap { display: inline-flex; align-items: center; gap: 6px; }
+        .att-code { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: normal; }
+        .att-code.masked { color: #9AA3B2; letter-spacing: normal; }
+        .att-code-eye { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 8px; border: 1px solid #E3E7F0; background: #fff; color: #3E5EDB; cursor: pointer; padding: 0; transition: background .15s ease; }
+        .att-code-eye:hover { background: #E9EEFF; }
         .att-class-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .att-chip { font-size: 12px; font-weight: 600; color: #3E5EDB; background: #E9EEFF; border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
         .att-class-side { display: flex; align-items: center; gap: 12px; }
@@ -1276,9 +1241,6 @@ export default function AdminDashboard() {
                   </ResponsiveContainer>
                 </div>
               </div>
-              {feeGroups.map((g) => (
-                <GroupSection key={g} title={g} members={feeGroupMembers[g] || []} />
-              ))}
             </>
           )}
 
@@ -1314,6 +1276,7 @@ export default function AdminDashboard() {
                         (String(s.name ?? "") + String(s.id ?? "")).toLowerCase().includes(studentQuery.toLowerCase())
                       );
                       const open = attOpenClass === (c.code || c.id);
+                      const codeVisible = !!attCodeVisible[c.code || c.id];
                       const clsTitle = c.title || "";
                       const major = c.major || (clsTitle.match(/^(.*?)\s+\d+\s*$/i) || [])[1] || clsTitle || "—";
                       const year = c.year || (clsTitle.match(/(?:Year\s*)?(\d+)\s*$/i) || [])[1] || "—";
@@ -1322,9 +1285,43 @@ export default function AdminDashboard() {
                       const semester = semMatch ? semMatch[1] : semRaw || "—";
                       return (
                         <div className="att-class-section" key={c.id ?? c.code}>
-                          <button className="att-class-head" onClick={() => setAttOpenClass(open ? null : (c.code || c.id))}>
+                          <div
+                            className="att-class-head"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setAttOpenClass(open ? null : (c.code || c.id))}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setAttOpenClass(open ? null : (c.code || c.id));
+                              }
+                            }}
+                          >
                             <span className="att-class-row">
-                              <span className="att-class-title">{c.code ? `${c.code} — ` : ""}{major}</span>
+                              <span className="att-class-title">
+                                {c.code ? (
+                                  <span className="att-code-wrap">
+                                    <span className={"att-code" + (codeVisible ? "" : " masked")}>
+                                      {codeVisible ? `CODE: ${c.code}` : "CODE: ******"}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="att-code-eye"
+                                      title={codeVisible ? t("Hide code") : t("Show code")}
+                                      aria-label={codeVisible ? t("Hide code") : t("Show code")}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const key = c.code || c.id;
+                                        setAttCodeVisible((prev) => ({ ...prev, [key]: !prev[key] }));
+                                      }}
+                                    >
+                                      {codeVisible ? <EyeOff size={14} /> : <Eye size={14} />}
+                                    </button>
+                                    {" — "}
+                                  </span>
+                                ) : null}
+                                {major}
+                              </span>
                               <span className="att-class-meta">
                                 <span className="att-chip">{t("Major:")} {major}</span>
                                 <span className="att-chip">{t("Semester:")} {semester}</span>
@@ -1335,7 +1332,7 @@ export default function AdminDashboard() {
                               <span className="att-class-count">{roster.length} {t("student(s)")}</span>
                               <span className={"att-chevron" + (open ? " open" : "")}>{open ? "−" : "+"}</span>
                             </span>
-                          </button>
+                          </div>
                           {open && (
                             <div className="att-class-students">
                               {roster.length > 0 ? (

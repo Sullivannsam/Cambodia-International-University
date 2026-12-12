@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.security.SecureRandom;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -24,6 +25,9 @@ import com.ciu.sys.Repository.TeacherRepository;
 
 @Service
 public class ScheduleService {
+
+  private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  private static final SecureRandom RNG = new SecureRandom();
 
   @Autowired
   private ScheduleRepository repo;
@@ -136,11 +140,12 @@ public class ScheduleService {
       String code = existing.stream()
           // Prefer the code already bound to this program so re-saving never
           // regenerates a class code.
+
           .filter(s -> !isBlank(s.getJoinCode()))
           .filter(s -> sameProgram(s, sample))
           .map(Schedule::getJoinCode)
           .findFirst()
-          .orElseGet(() -> nextProgramCode(sample.getField(), sample.getDegree(), reservedCodes));
+          .orElseGet(() -> randomClassCode(reservedCodes));
       programCodes.put(key, code);
       reservedCodes.add(code);
     }
@@ -196,14 +201,15 @@ public class ScheduleService {
   }
 
   // Smallest unused section for a program: "ITB1", "ITB2", ...
-  private String nextProgramCode(String field, String degree, Set<String> used) {
-    String prefix = ClassCode.prefix(field, degree);
-    int section = 1;
-    while (used.contains(prefix + section)) {
-      section++;
-    }
-    return prefix + section;
-  }
+  // private String nextProgramCode(String field, String degree, Set<String> used)
+  // {
+  // String prefix = ClassCode.prefix(field, degree);
+  // int section = 1;
+  // while (used.contains(prefix + section)) {
+  // section++;
+  // }
+  // return prefix + section;
+  // }
 
   private String nz(String v) {
     return v == null ? "" : v;
@@ -215,6 +221,7 @@ public class ScheduleService {
         && eq(s.getLevel(), level) && eq(s.getSemester(), semester)
         && eq(s.getDegree(), degree);
   }
+
   private boolean eq(String a, String b) {
     return Objects.equals(a, b);
   }
@@ -326,6 +333,25 @@ public class ScheduleService {
         classRepo.save(c);
       }
     }
+  }
+
+  // Random number Generates code for class
+
+  public String randomClassCode(Set<String> used) {
+
+    for (int attempt = 0; attempt < 100; attempt++) {
+      StringBuilder sb = new StringBuilder(6);
+      for (int i = 0; i < 6; i++) {
+        sb.append(CODE_CHARS.charAt(RNG.nextInt(CODE_CHARS.length())));
+      }
+      String code = sb.toString();
+      if (!used.contains(code)) {
+        used.add(code);
+        return code;
+      }
+    }
+    throw new IllegalStateException("Code can not be generates");
+
   }
 
 }

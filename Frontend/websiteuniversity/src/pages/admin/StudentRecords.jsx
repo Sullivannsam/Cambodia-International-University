@@ -176,8 +176,6 @@ export default function StudentRecords() {
                 <th>{t("Student")}</th>
                 <th>{t("Student ID")}</th>
                 <th>{t("Username")}</th>
-                <th>{t("Date of Birth")}</th>
-                <th>{t("Birthplace")}</th>
                 <th>{t("Payment")}</th>
               </tr>
             </thead>
@@ -204,8 +202,6 @@ export default function StudentRecords() {
                     </td>
                     <td><span className="sd-id">{s.studentId}</span></td>
                     <td>{s.username}</td>
-                    <td>{s.birthDate}</td>
-                    <td>{s.birthPlace}</td>
                     <td>
                       <span className="sd-pay" style={{ background: m.bg, color: m.fg }}>{t(pay.label)}</span>
                     </td>

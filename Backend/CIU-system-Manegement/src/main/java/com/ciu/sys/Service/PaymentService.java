@@ -3,7 +3,6 @@ package com.ciu.sys.Service;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -56,8 +55,9 @@ public class PaymentService {
             && "TUITION".equalsIgnoreCase(p.getType()));
 
     StudentClass cls = matchClass(student.getMajor(), student.getDegree(), student.getField(), nextYear, nextSem);
-    Schedule sched = cls == null ? null : scheduleRepository.findByJoinCode(cls.getGroup())
-        .orElse(null);
+    Schedule sched = cls == null ? null
+        : scheduleRepository.findByJoinCode(cls.getGroup())
+            .orElse(null);
 
     Map<String, Object> out = new java.util.HashMap<>();
     out.put("studentId", student.getId());
@@ -255,8 +255,8 @@ public class PaymentService {
     String field = nz(student.getField());
     String name = !degree.isBlank() && !field.isBlank() ? degree + " " + field
         : !field.isBlank() ? field
-        : !degree.isBlank() ? degree
-        : nz(student.getMajor());
+            : !degree.isBlank() ? degree
+                : nz(student.getMajor());
     return name + " Year " + student.getYear() + " Semester " + student.getSemester();
   }
 
@@ -265,8 +265,8 @@ public class PaymentService {
     String field = nz(s.getField());
     String name = !degree.isBlank() && !field.isBlank() ? degree + " " + field
         : !field.isBlank() ? field
-        : !degree.isBlank() ? degree
-        : nz(s.getMajor());
+            : !degree.isBlank() ? degree
+                : nz(s.getMajor());
     return name + " " + nz(s.getLevel()) + " " + nz(s.getSemester());
   }
 
@@ -275,8 +275,8 @@ public class PaymentService {
     String field = nz(c.getField());
     String name = !degree.isBlank() && !field.isBlank() ? degree + " " + field
         : !field.isBlank() ? field
-        : !degree.isBlank() ? degree
-        : nz(c.getMajor());
+            : !degree.isBlank() ? degree
+                : nz(c.getMajor());
     return name + " " + nz(c.getYear());
   }
 

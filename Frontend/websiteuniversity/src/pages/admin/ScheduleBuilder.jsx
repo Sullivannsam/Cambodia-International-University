@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, CalendarDays, Save, Plus, Trash2, Sparkles, Blocks, Copy, ChevronDown, KeyRound, Check } from "lucide-react";
+import { Loader2, CalendarDays, Save, Plus, Trash2, Sparkles, Blocks, Copy, ChevronDown, KeyRound, Check, AlertCircle, AlertTriangle } from "lucide-react";
 import { getAdminSchedule, saveAdminSchedule, deleteAdminScheduleRow, deleteAdminScheduleBlock, getTeacherAccounts } from "../../services/endpoints";
 import { useLanguage } from "../../context/LanguageContext";
 import { SkeletonTable } from "../../components/common/Skeleton";
@@ -46,7 +46,6 @@ const fieldCode = (field) => {
 };
 const degreeLetter = (degree) => DEGREE_LETTERS[degree] || (degree ? degree[0].toUpperCase() : "X");
 const codePrefix = (field, degree) => `${fieldCode(field)}${degreeLetter(degree)}`;
-const classCodeFor = (field, degree, section) => `${codePrefix(field, degree)}${Number(section) > 0 ? Number(section) : 1}`;
 const parseSection = (code, field, degree) => {
   const prefix = codePrefix(field, degree);
   if (code && String(code).toUpperCase().startsWith(prefix)) {
@@ -289,7 +288,17 @@ export default function ScheduleBuilder() {
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copiedKey, setCopiedKey] = useState("");
+  const copyTimer = useRef(null);
+  const copyCode = (code, key) => {
+    navigator.clipboard?.writeText(code);
+    setCopiedKey(key);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopiedKey(""), 1600);
+  };
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
   const [confirm, setConfirm] = useState(null);
+  const [alertCard, setAlertCard] = useState(null);
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -353,7 +362,7 @@ export default function ScheduleBuilder() {
     const root = document.documentElement;
     const body = document.body;
     const appEl = document.querySelector(".app");
-    if (confirm) {
+    if (confirm || alertCard) {
       root.style.overflow = "hidden";
       body.style.overflow = "hidden";
       if (appEl) appEl.classList.add("sb-modal-open");
@@ -367,7 +376,7 @@ export default function ScheduleBuilder() {
       body.style.overflow = "";
       if (appEl) appEl.classList.remove("sb-modal-open");
     };
-}, [confirm]);
+}, [confirm, alertCard]);
 
   // Keep the field valid when the major changes
   useEffect(() => {
@@ -420,13 +429,11 @@ export default function ScheduleBuilder() {
       if (confirm.type === "save-block") {
         const rows = visibleFor(confirm.level, confirm.semester);
         if (!rows.length) {
-          setError(t("No subjects to save. Add a subject first."));
+          setAlertCard({ title: t("Cannot save"), message: t("No subjects to save. Add a subject first.") });
           setConfirm(null);
           return;
         }
-        const issue = missingFields(rows);
-        if (issue) {
-          setError(t("Every row needs Subject, Room, and Teacher filled.") + (issue.subject ? ` ${t("First empty row subject")}: "${issue.subject || t("(empty)")}" — ${t("missing")}: ${issue.missing.join(", ")}.` : ""));
+        if (warnMissing(rows)) {
           setConfirm(null);
           return;
         }
@@ -438,13 +445,11 @@ export default function ScheduleBuilder() {
         setNotice(t("Saved") + ` ${t(confirm.level) || confirm.level}, ${t(confirm.semester) || confirm.semester} ${t("join codes generated and sent to the teachers.")}`);
       } else if (confirm.type === "save-schedule") {
         if (!visible.length) {
-          setError(t("No subjects to save. Add a subject first."));
+          setAlertCard({ title: t("Cannot save"), message: t("No subjects to save. Add a subject first.") });
           setConfirm(null);
           return;
         }
-        const issue = missingFields(visible);
-        if (issue) {
-          setError(t("Every row needs Subject, Room, and Teacher filled.") + (issue.subject ? ` ${t("First empty row subject")}: "${issue.subject || t("(empty)")}" — ${t("missing")}: ${issue.missing.join(", ")}.` : ""));
+        if (warnMissing(visible)) {
           setConfirm(null);
           return;
         }
@@ -548,15 +553,31 @@ export default function ScheduleBuilder() {
     }));
   };
 
-  const missingFields = (rows) => {
-    for (const e of rows) {
+  const missingIssues = (rows) => {
+    const issues = [];
+    rows.forEach((e, idx) => {
       const missing = [];
       if (!String(e.subject || "").trim()) missing.push(t("Subject"));
       if (!String(e.room || "").trim()) missing.push(t("Room"));
       if (!String(e.teacher || "").trim()) missing.push(t("Teacher"));
-      if (missing.length) return { subject: e.subject, missing };
-    }
-    return null;
+      if (missing.length) {
+        issues.push({ row: idx + 1, subject: String(e.subject || "").trim(), missing });
+      }
+    });
+    return issues;
+  };
+
+  // Shows the warning popup and returns true when a row is incomplete.
+  const warnMissing = (rows) => {
+    const issues = missingIssues(rows);
+    if (!issues.length) return false;
+    setAlertCard({
+      variant: "warning",
+      title: t("Missing information"),
+      message: t("Every row needs Subject, Room, and Teacher filled before saving."),
+      issues,
+    });
+    return true;
   };
 
   const saveBlock = (level, semester) => {
@@ -564,14 +585,10 @@ export default function ScheduleBuilder() {
     setNotice("");
     const rows = visibleFor(level, semester);
     if (!rows.length) {
-      setError(t("No subjects to save. Add a subject first."));
+      setAlertCard({ title: t("Cannot save"), message: t("No subjects to save. Add a subject first.") });
       return;
     }
-    const issue = missingFields(rows);
-    if (issue) {
-      setError(t("Every row needs Subject, Room, and Teacher filled.") + (issue.subject ? ` ${t("First empty row subject")}: "${issue.subject || t("(empty)")}" — ${t("missing")}: ${issue.missing.join(", ")}.` : ""));
-      return;
-    }
+    if (warnMissing(rows)) return;
     setConfirm({ type: "save-block", level, semester });
   };
 
@@ -579,14 +596,10 @@ export default function ScheduleBuilder() {
     setError("");
     setNotice("");
     if (!visible.length) {
-      setError(t("No subjects to save. Add a subject first."));
+      setAlertCard({ title: t("Cannot save"), message: t("No subjects to save. Add a subject first.") });
       return;
     }
-    const issue = missingFields(visible);
-    if (issue) {
-      setError(t("Every row needs Subject, Room, and Teacher filled.") + (issue.subject ? ` ${t("First empty row subject")}: "${issue.subject || t("(empty)")}" — ${t("missing")}: ${issue.missing.join(", ")}.` : ""));
-      return;
-    }
+    if (warnMissing(visible)) return;
     setConfirm({ type: "save-schedule" });
   };
 
@@ -643,12 +656,34 @@ export default function ScheduleBuilder() {
         body .sb-dd-item { color: #1F2430; }
         body .sb-dd-sel { background: #F0F3FF; color: #3E5EDB; font-weight: 600; }
         body .sb-dd-empty { color: #9AA3B2; }
-        .sb-note { flex: 1 1 100%; font-size: 12.5px; color: #6B7280; background: #EEF1FB; border-radius: 8px; padding: 10px 12px; margin-top: 4px; }
-        .sb-note b { color: #3E5EDB; }
         .sb-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         .sb-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 860px; }
-        .sb-table th { text-align: left; color: #3E5EDB; border-bottom: 2px solid #E5E7EB; padding: 10px 12px; white-space: nowrap; font-size: 12px; }
-        .sb-table td { padding: 8px 12px; border-bottom: 1px solid #F0EEE9; }
+        .sb-table th { text-align: left; color: #8A93A6; background: #FBFCFE; border-bottom: 1px solid #EEF0F7; padding: 11px 14px; white-space: nowrap; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+        .sb-table td { padding: 9px 14px; border-bottom: 1px solid #F2F4F9; }
+        .sb-table tbody tr:last-child td { border-bottom: none; }
+        .sb-table tbody tr:hover { background: #FAFBFF; }
+        @media (max-width: 860px) {
+          .sb-table-wrap { overflow-x: visible; }
+          .sb-table { min-width: 0; display: block; }
+          .sb-table thead { display: none; }
+          .sb-table tbody { display: block; }
+          .sb-table tr { display: block; border: 1px solid #EEF0F7; border-radius: 12px; margin: 0 0 12px; padding: 6px 2px; background: #fff; }
+          .sb-table tr:last-child { margin-bottom: 0; }
+          .sb-table tbody tr:hover { background: #fff; }
+          .sb-table td { display: flex; align-items: center; gap: 10px; width: 100%; border-bottom: none; padding: 7px 10px; }
+          .sb-table td[data-label]::before { content: attr(data-label); flex: 0 0 74px; font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: #8A93A6; }
+          .sb-subject-cell { white-space: normal; }
+          .sb-table td .sb-dd { flex: 1 1 auto; min-width: 0 !important; }
+          .sb-table td .sb-dd-btn { width: 100%; min-width: 0 !important; }
+          .sb-table td .sb-input { min-width: 0; }
+          .sb-row-actions { justify-content: flex-end; }
+          .sb-block-head { row-gap: 12px; }
+          .sb-block-settings { padding: 10px 16px 2px; gap: 12px; }
+          .sb-block-actions { width: 100%; justify-content: flex-end; }
+          .sb-inline-field { flex: 1 1 auto; }
+          .sb-inline-field .sb-dd { flex: 1 1 auto; }
+          .sb-inline-field .sb-dd-btn { width: 100%; min-width: 0 !important; }
+        }
         .sb-input { width: 100%; min-width: 90px; padding: 8px 10px; font-size: 12.5px; border: 1.5px solid #E5E7EB; border-radius: 8px; outline: none; background: #FBFBF9; color: #1F2430; }
         .sb-input:focus { border-color: #3E5EDB; }
         .sb select.sb-input { width: auto; border: none; background: none; color: inherit; font: inherit; padding: 0; appearance: auto; box-shadow: none; }
@@ -657,43 +692,34 @@ export default function ScheduleBuilder() {
         .sb select.sb-input option:checked, .sb-select option:checked { background: #3E5EDB; color: #fff; }
         .sb select.sb-select:focus { outline: none; }
         .sb-remove { background: #FBE3E0; color: #D2483C; border: none; border-radius: 7px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-        .sb-block { border: 1px solid #E9EBF3; border-radius: 12px; margin-bottom: 16px; overflow: visible; }
-        .sb-block-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; background: linear-gradient(90deg,#F0F3FF,#FBFBFF); border-bottom: 1px solid #E9EBF3; cursor: pointer; user-select: none; border-radius: 12px 12px 0 0; }
-        .sb-block-title { font-family: 'Poppins',sans-serif; font-weight: 600; color: #182644; font-size: 13.5px; display: flex; align-items: center; gap: 10px; }
+        .sb-block { background: #fff; border: 1px solid #E7EAF3; border-radius: 16px; margin-bottom: 20px; overflow: visible; box-shadow: 0 1px 2px rgba(24,38,68,0.04), 0 8px 24px rgba(24,38,68,0.05); }
+        .sb-block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: #fff; border-bottom: 1px solid #EEF0F7; border-radius: 16px 16px 0 0; flex-wrap: wrap; }
+        .sb-block-title { font-family: 'Poppins',sans-serif; font-weight: 600; color: #182644; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .sb-block-title .pill { font-size: 11px; font-weight: 700; background: #3E5EDB; color: #fff; border-radius: 999px; padding: 3px 10px; }
         .sb-block-title .chev { color: #9AA3B2; transition: transform .2s; }
         .sb-block-title .chev.open { transform: rotate(90deg); }
+        .sb-class-label { font-weight: 800; color: #182644; }
+        .sb-block-subtitle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: #6B7280; }
+        .sb-term-sep { color: #C3C8D6; font-weight: 400; }
+        .sb-count-badge { font-size: 11.5px; font-weight: 700; color: #3E5EDB; background: #EEF1FB; border-radius: 999px; padding: 3px 10px; }
+        .sb-block-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+        .sb-block-settings { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; padding: 12px 20px 4px; }
+        .sb-inline-field { display: inline-flex; align-items: center; gap: 8px; }
+        .sb-inline-label { font-size: 10.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #8A93A6; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
         .sb-block-add { background: #fff; border: 1.5px dashed #C9CEE0; color: #3E5EDB; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
         .sb-block-add:hover { border-color: #3E5EDB; background: #EEF1FB; }
         .sb-block-save { background: #2E9E6C; border: none; color: #fff; border-radius: 8px; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(46,158,108,0.3); }
         .sb-block-save:hover { background: #27875C; }
         .sb-block-save:disabled { opacity: .6; cursor: not-allowed; }
-        .sb-empty { color: #9AA3B2; font-size: 12.5px; padding: 14px 16px; }
         .sb-subject-cell { font-weight: 600; color: #182644; white-space: nowrap; }
-        .sb-day-chip { border: none; background: none; padding: 0; color: inherit; font: inherit; white-space: nowrap; }
-        .sb-codes { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; background: #FBFBFE; border-bottom: 1px solid #F0EEE9; align-items: center; }
-        .sb-codes-label { font-size: 11.5px; font-weight: 700; color: #6B7280; text-transform: uppercase; letter-spacing: .4px; }
-        .sb-code-chip { background: #EAF7F0; border: 1px solid #BCE5CF; color: #1E7A4E; border-radius: 7px; padding: 4px 8px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; font-family: 'JetBrains Mono', monospace; }
-        .sb-code-input { width: 6em; border: none; background: transparent; color: inherit; font: inherit; font-weight: 700; padding: 0; outline: none; user-select: text; -webkit-user-select: text; }
+        .sb-code-chip { background: #EAF7F0; border: 1px solid #BCE5CF; color: #1E7A4E; border-radius: 7px; padding: 4px 8px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; font-family: 'JetBrains Mono', monospace; min-height: 24px; }
+        .sb-code-chip.empty { background: #F7F8FC; border-color: #E3E7F1; min-width: 84px; }
+        .sb-code-placeholder { color: #9AA3B2; font-family: 'Inter', system-ui, sans-serif; font-size: 11px; font-style: normal; font-weight: 500; }
+        .sb-code-text { font: inherit; font-weight: 700; padding: 0; user-select: none; -webkit-user-select: none; cursor: default; }
         .sb-code-copy { background: none; border: none; color: #1E7A4E; cursor: pointer; display: inline-flex; align-items: center; padding: 0; }
-        .sb-code-hint { color: #9AA3B2; font-size: 12px; font-style: italic; }
-        .sb-codes-inline { display: inline-flex; align-items: center; gap: 6px; }
-        .sb-join { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #E9EBF3; border-radius: 9px; padding: 6px 12px; background: #fff; }
-        .sb-join-label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .5px; color: #3E5EDB; text-transform: uppercase; }
-        .sb-join .sb-code-hint { color: #9AA3B2; font-size: 12px; font-style: italic; }
-        .sb-classbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 10px 16px; background: #FBFCFF; border-bottom: 1px solid #EDEFF6; }
-        .sb-classbar-item { display: inline-flex; align-items: center; gap: 8px; }
-        .sb-classbar-label { font-size: 11px; font-weight: 700; letter-spacing: .4px; color: #6B7280; text-transform: uppercase; }
-        .sb-classcode-chip { background: #EEF1FB; border: 1px solid #C9D4F7; color: #2E4FC4; border-radius: 7px; padding: 4px 10px; font-size: 12.5px; font-weight: 800; font-family: 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .5px; }
-        .sb-sec-step { width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid #C9D4F7; background: #fff; color: #2E4FC4; font-size: 14px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-        .sb-sec-step:hover { background: #EEF1FB; }
-        .sb-sec-step:disabled { opacity: .4; cursor: not-allowed; }
-        .sb-capacity-input { width: 76px; min-width: 0; text-align: center; }
-        .sb-enroll-chip { margin-left: auto; background: #E3F0E7; color: #1E7A4E; border: 1px solid #BCE5CF; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; }
-        .sb-enroll-chip.full { background: #FBE3E0; color: #D2483C; border-color: #E8B7B1; }
-        .sb-classbar-hint { flex: 1 1 100%; font-size: 12px; color: #9AA3B2; }
-        .sb-classbar-hint b { color: #2E4FC4; }
-.sb-dropdown { position: relative; }
+        .sb-code-copy.copied { color: #16A34A; animation: sbCopied .3s ease; }
+        @keyframes sbCopied { 0% { transform: scale(.6); opacity: .4; } 60% { transform: scale(1.18); } 100% { transform: scale(1); opacity: 1; } }
+        .sb-dropdown { position: relative; }
         .sb-menu { position: absolute; top: calc(100% + 8px); right: 0; background: #fff; border: 1px solid #E9EBF3; border-radius: 12px; box-shadow: 0 12px 32px rgba(24,38,68,0.18); padding: 8px; width: 280px; z-index: 20; animation: sbPop .16s ease; }
         .sb-menu-label { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #9AA3B2; padding: 6px 10px 4px; }
         .sb-menu-list { display: flex; flex-direction: column; padding: 2px 4px 6px; }
@@ -722,6 +748,8 @@ export default function ScheduleBuilder() {
         .sb-confirm-ok { flex: 1; border: none; border-radius: 9px; padding: 11px 14px; font-size: 13px; font-weight: 700; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
         .sb-confirm-ok.save { background: #2E9E6C; box-shadow: 0 4px 12px rgba(46,158,108,0.3); }
         .sb-confirm-ok.save:hover { background: #27875C; }
+        .sb-confirm-ok.info { background: #3E5EDB; box-shadow: 0 4px 12px rgba(62,94,219,0.3); }
+        .sb-confirm-ok.info:hover { background: #3350C4; }
         .sb-confirm-ok.danger { background: #D2483C; box-shadow: 0 4px 12px rgba(210,72,60,0.3); }
         .sb-confirm-ok.danger:hover { background: #BC3D32; }
         .sb-confirm-ok:disabled { opacity: .5; cursor: not-allowed; }
@@ -796,91 +824,66 @@ export default function ScheduleBuilder() {
               <StyledSelect value={field} onChange={setField} disabled={!major}
                   options={fields.map((f) => ({ value: f, label: t(f) }))} />
             </div>
-            <div className="sb-note">
-              <Blocks size={14} style={{ verticalAlign: "-2px", marginRight: 6, color: "#3E5EDB" }} />
-              <b>{degree}</b> {t("Degree")} · <b>{field}</b> ({major}) {t("Program covers")} <b>{t("Year 1, Semester 1")}</b> {t("through")} <b>{t("Year 4, Semester 2")}</b>. {t("Pick a subject, assign the day(s) it is taught, and the teacher (by email).")}
-            </div>
           </div>
 
           {YEARS.map((year, yi) => (
             SEMESTERS.map((sem, si) => {
               const rows = visibleFor(year, sem);
               const sample = rows[0];
-              const clsCode = sample ? classCodeFor(sample.field, sample.degree, sample.section) : "";
-              const capacity = sample ? sample.capacity : DEFAULT_CAPACITY;
-              const enrolled = sample ? sample.enrolled : 0;
-              const full = capacity > 0 && enrolled >= capacity;
+              const clsCode = sample ? (sample.joinCode || "") : "";
+              const blockKey = `${year}-${sem}`;
               return (
                 <div className="sb-block" id={`sb-block-${year}-${sem}`} key={`${year}-${sem}`}>
                   <div className="sb-block-head">
-                    <span className="sb-block-title">
-                      <span className="chev">{'>'}</span>
-                      {t("Note:")} <span className="pill">{t(year) || year}</span>
-                      <span className="pill" style={{ background: "#182644" }}>{t(sem) || sem}</span>
-                      <span style={{ fontSize: 12, color: "#6B7280", fontWeight: 500 }}>{rows.length} {t("subject(s)")}</span>
-                    </span>
-                    <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <span className="sb-join">
-                        <span className="sb-join-label"><KeyRound size={12} /> {t("JOIN class")}</span>
-                        {Array.from(new Set(rows.map((e) => e.joinCode).filter(Boolean))).length ? (
-                          <span className="sb-codes-inline">
-                            {Array.from(new Set(rows.map((e) => e.joinCode).filter(Boolean))).map((code) => (
-                              <span className="sb-code-chip" key={`code-${code}`}>
-                                <input className="sb-code-input" readOnly value={code}
-                                  title={t("Select to copy")} onFocus={(ev) => ev.target.select()} />
-                                <button className="sb-code-copy" title={t("Copy")} onClick={() => {
-                                  navigator.clipboard?.writeText(code);
-                                }}>
-                                  <Copy size={12} />
-                                </button>
-                              </span>
-                            ))}
-                          </span>
-                        ) : (
-                          <span className="sb-code-hint">{t("after Save")}</span>
-                        )}
+                    <div className="sb-block-title">
+                      <span className="sb-class-label">{t("Class")}:</span>
+                      <span className="sb-block-subtitle">
+                        <span className="sb-term">{t(year) || year}</span>
+                        <span className="sb-term-sep">·</span>
+                        <span className="sb-term">{t(sem) || sem}</span>
                       </span>
+                      <span className="sb-count-badge">{rows.length} {t("subject(s)")}</span>
+                    </div>
+                    <div className="sb-block-actions">
+                      {rows.length ? (
+                        <div className="sb-inline-field">
+                          <span className="sb-inline-label"><KeyRound size={11} /> {t("Class code")}</span>
+                          <span className={"sb-code-chip" + (clsCode ? "" : " empty")}
+                            title={t("Randomly generated when the class is saved")}>
+                            {clsCode ? (
+                              <>
+                                <span className="sb-code-text">{clsCode}</span>
+                                <button className={"sb-code-copy" + (copiedKey === blockKey ? " copied" : "")}
+                                  title={copiedKey === blockKey ? t("Copied") : t("Copy")}
+                                  onClick={() => copyCode(clsCode, blockKey)}>
+                                  {copiedKey === blockKey
+                                    ? <Check size={14} strokeWidth={3} />
+                                    : <Copy size={12} />}
+                                </button>
+                              </>
+                            ) : (
+                              <span className="sb-code-placeholder">{t("empty code")}</span>
+                            )}
+                          </span>
+                        </div>
+                      ) : null}
                       <button className="sb-block-save" onClick={() => saveBlock(year, sem)} disabled={saving}
                         title={`${t("Save")} ${t(year)}, ${t(sem)}`}>
                         <Save size={13} /> {saving ? t("Saving...") : t("Save")}
                       </button>
                       <button className="sb-block-add" onClick={() => addRow(year, sem)}><Plus size={14} /> {t("Add Subject")}</button>
-                    </span>
+                    </div>
                   </div>
                   {rows.length ? (
-                    <div className="sb-classbar">
-                      <span className="sb-classbar-item">
-                        <span className="sb-classbar-label">{t("Class code")}</span>
-                        <button type="button" className="sb-sec-step"
-                          onClick={() => updateBlock(year, sem, "section", Math.max(1, sample.section - 1))}
-                          disabled={sample.section <= 1} title={t("Previous section")}>−</button>
-                        <span className="sb-classcode-chip" title={t("Auto-assigned from field, degree and section")}>
-                          {clsCode}
-                        </span>
-                        <button type="button" className="sb-sec-step"
-                          onClick={() => updateBlock(year, sem, "section", sample.section + 1)}
-                          title={t("Next section")}><Plus size={13} /></button>
-                      </span>
-                      <span className="sb-classbar-item">
-                        <span className="sb-classbar-label">{t("Shift")}</span>
-                        <StyledSelect value={sample.shift} openWidth="120px"
-                          onChange={(v) => updateBlock(year, sem, "shift", v)}
-                          options={SHIFTS.map((s) => ({ value: s, label: t(s) }))} />
-                      </span>
-                      <span className="sb-classbar-item">
-                        <span className="sb-classbar-label">{t("Capacity")}</span>
-                        <input className="sb-input sb-capacity-input" type="number" min="1" value={capacity}
-                          onChange={(ev) => updateBlock(year, sem, "capacity", Math.max(1, Number(ev.target.value) || 0))} />
-                      </span>
-                      <span className={"sb-enroll-chip" + (full ? " full" : "")}>
-                        {enrolled} / {capacity} {t("enrolled")}{full ? ` · ${t("Full")}` : ""}
-                      </span>
-                      <span className="sb-classbar-hint">
-                        {t("When full, the next enrollment opens")} <b>{classCodeFor(sample.field, sample.degree, sample.section + 1)}</b>.
-                      </span>
-                    </div>
-                  ) : null}
-                  {rows.length ? (
+                    <>
+                      <div className="sb-block-settings">
+                        <div className="sb-inline-field">
+                          <span className="sb-inline-label">{t("Shift")}</span>
+                          <StyledSelect value={sample.shift} openWidth="120px"
+                            onChange={(v) => updateBlock(year, sem, "shift", v)}
+                            options={SHIFTS.map((s) => ({ value: s, label: t(s) }))} />
+                        </div>
+                      </div>
                       <div className="sb-table-wrap">
                       <table className="sb-table">
                         <thead>
@@ -896,12 +899,12 @@ export default function ScheduleBuilder() {
                         <tbody>
                           {rows.map((e) => (
                             <tr key={e.id}>
-                              <td className="sb-subject-cell">
+                              <td className="sb-subject-cell" data-label={t("Subject")}>
                                 <input className="sb-input" style={{ fontWeight: 600 }} value={e.subject}
                                   onChange={(ev) => update(e.id, "subject", ev.target.value)}
                                   placeholder={t("e.g. HTML & CSS, Java...")} />
                               </td>
-                              <td>
+                              <td data-label={t("Day")}>
                                 <StyledSelect value={e.startDay} openWidth="76px"
                                   onChange={(v) => {
                                     update(e.id, "startDay", v);
@@ -909,22 +912,22 @@ export default function ScheduleBuilder() {
                                   }}
                                   options={DAYS.map((d) => ({ value: d, label: t(d) }))} />
                               </td>
-                              <td>
+                              <td data-label={t("Time")}>
                                 <StyledSelect value={e.time} openWidth="120px"
                                   onChange={(v) => update(e.id, "time", v)}
                                   options={TIME_SLOTS.map((ts) => ({ value: ts, label: ts }))} />
                               </td>
-                              <td>
+                              <td data-label={t("Room")}>
                                 <input className="sb-input" list="sb-rooms" value={e.room} onChange={(ev) => update(e.id, "room", ev.target.value)} placeholder="Ak-101" />
                                 <datalist id="sb-rooms">{ROOM_SUGGESTIONS.map((r) => <option key={r} value={r} />)}</datalist>
                               </td>
-                              <td>
+                              <td data-label={t("Teacher")}>
                                 <StyledSelect value={e.teacher} openWidth="220px"
                                   onChange={(v) => update(e.id, "teacher", v)}
                                   placeholder={t("Select teacher by email...")}
                                   options={teachers.map((tch) => ({ value: tch.email, label: `${tch.username} (${tch.email})` }))} />
                               </td>
-                              <td>
+                              <td className="sb-row-actions">
                                 <button className="sb-remove" onClick={() => removeRow(e.id)} aria-label={t("Remove")}>
                                   <Trash2 size={14} />
                                 </button>
@@ -934,9 +937,8 @@ export default function ScheduleBuilder() {
                         </tbody>
                       </table>
                       </div>
-                    ) : (
-                      <div className="sb-empty">{t("No subjects yet. Click")} "{t("Add Subject")}" {t("or")} "{t("Generate Curriculum")}".</div>
-                    )}
+                    </>
+                    ) : null}
                   </div>
               );
             })
@@ -987,6 +989,39 @@ export default function ScheduleBuilder() {
           document.body
         );
       })()}
+
+      {alertCard && createPortal(
+        <div className="sb-confirm-overlay"
+          onClick={(ev) => { if (ev.target === ev.currentTarget) setAlertCard(null); }}>
+          <div className="sb-confirm-card sb-alert-card">
+            <div className="sb-confirm-icon" style={{ background: "#FEF3E2", color: "#B45309" }}>
+              {alertCard.variant === "warning" ? <AlertTriangle size={26} /> : <AlertCircle size={26} />}
+            </div>
+            <div className="sb-confirm-title">{alertCard.title}</div>
+            <p className="sb-confirm-msg">{alertCard.message}</p>
+            {alertCard.issues?.length ? (
+              <div className="sb-alert-list">
+                {alertCard.issues.map((it) => (
+                  <div className="sb-alert-row" key={it.row}>
+                    <span className="sb-alert-row-name">{it.subject || `${t("Subject")} ${it.row}`}</span>
+                    <span className="sb-alert-tags">
+                      {it.missing.map((m) => <span className="sb-alert-tag" key={m}>{m}</span>)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div className="sb-confirm-foot">
+              <button type="button"
+                className={"sb-confirm-ok " + (alertCard.variant === "warning" ? "warn" : "info")}
+                onClick={() => setAlertCard(null)}>
+                {t("OK")}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

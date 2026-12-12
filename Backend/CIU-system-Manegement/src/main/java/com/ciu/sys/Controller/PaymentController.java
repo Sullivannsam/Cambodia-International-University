@@ -14,7 +14,6 @@ import com.ciu.sys.Model.Payment;
 import com.ciu.sys.Model.StudentAccount;
 import com.ciu.sys.Repository.StudentRepository;
 import com.ciu.sys.Service.PaymentService;
-import com.ciu.sys.Service.TuitionService;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -25,9 +24,6 @@ public class PaymentController {
 
   @Autowired
   private StudentRepository studentRepository;
-
-  @Autowired
-  private TuitionService tuitionService;
 
   @PostMapping("/student/payment/lookup")
   public ResponseEntity<?> lookupByCardCode(@RequestBody Map<String, String> body) {
